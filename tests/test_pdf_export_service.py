@@ -3,12 +3,18 @@
 - sanitize_html：剥离 script 块与 on* 事件属性（纵深防御）；
 - _inject_base：<head> 后注入 <base href="{font_origin}/">，root-relative
   字体 URL 因此重定向到字体源；无 <head> 时兜底置于文档开头。
+- render_html_to_pdf：渲染前注册路由拦截，只放行字体源同源请求（fake page，
+  不启动 chromium）——否则用户 HTML 里的绝对 URL 子资源会被服务端 Chromium
+  发起请求（SSRF）。
 
 真实 chromium 渲染由 Docker 冒烟验证（见 C7），不在单测范围。
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from app.services import pdf_export
 from app.services.pdf_export import (
     _fetch_and_encode,
     _inline_root_relative_assets,
@@ -151,4 +157,123 @@ async def test_fetch_and_encode_rejects_cross_host():
 async def test_fetch_and_encode_rejects_non_http():
     assert await _fetch_and_encode("ftp://frontend:3005/x", "frontend:3005") is None
     assert await _fetch_and_encode("//frontend:3005/x", "frontend:3005") is None
+
+
+# ---------- 渲染期网络封锁（S1：浏览器兜底路径的 SSRF 防护） ----------
+#
+# 服务端 httpx 内联有同源校验，但 HTML 中「绝对 URL」的子资源由 Chromium 经
+# <base href> 兜底加载——若渲染前不注册路由拦截，用户可在导出 HTML 里夹带
+# <img src="http://<内网地址>/..."> 让服务器容器替他发起请求（盲 SSRF）。
+# 以下用 fake page 记录放行/拦截决策，不启动真实 chromium。
+
+
+class _FakeRoute:
+    def __init__(self, url: str, log: list):
+        self.request = SimpleNamespace(url=url)
+        self._log = log
+
+    async def continue_(self):
+        self._log.append(("continue", self.request.url))
+
+    async def abort(self):
+        self._log.append(("abort", self.request.url))
+
+
+class _FakePage:
+    def __init__(self, log: list, subresource_urls: list[str]):
+        self._log = log
+        self._subresource_urls = subresource_urls
+        self.route_pattern: str | None = None
+        self.route_handler = None
+
+    async def route(self, pattern: str, handler) -> None:
+        self.route_pattern = pattern
+        self.route_handler = handler
+
+    async def set_content(self, html: str, **kwargs) -> None:
+        assert self.route_handler is not None, (
+            "渲染前未注册路由拦截：Chromium 可自由请求 HTML 中的任意绝对 URL"
+        )
+        # 模拟浏览器解析 HTML 后对子资源逐个发起请求（每个请求都过一次路由处理器）
+        for url in self._subresource_urls:
+            await self.route_handler(_FakeRoute(url, self._log))
+
+    async def wait_for_load_state(self, state: str, timeout=None) -> None:
+        return None
+
+    async def pdf(self, **kwargs) -> bytes:
+        return b"%PDF-1.4 fake"
+
+
+class _FakeContext:
+    def __init__(self, page: _FakePage):
+        self._page = page
+
+    async def new_page(self) -> _FakePage:
+        return self._page
+
+    async def close(self) -> None:
+        return None
+
+
+class _FakeBrowser:
+    def __init__(self, page: _FakePage):
+        self._page = page
+
+    def is_connected(self) -> bool:
+        return True
+
+    async def new_context(self, **kwargs) -> _FakeContext:
+        return _FakeContext(self._page)
+
+
+async def _render_and_collect(monkeypatch, subresource_urls: list[str]) -> list:
+    """用 fake 浏览器渲染，返回路由处理器的 (动作, URL) 决策日志。"""
+    log: list = []
+    page = _FakePage(log, subresource_urls)
+    monkeypatch.setattr(pdf_export, "_browser", _FakeBrowser(page))
+    result = await pdf_export.render_html_to_pdf(
+        "<html><head></head><body><p>x</p></body></html>",
+        "http://frontend:3005",
+    )
+    assert result.pdf.startswith(b"%PDF")
+    return log
+
+
+@pytest.mark.asyncio
+async def test_render_blocks_cross_origin_subresources(monkeypatch):
+    log = await _render_and_collect(
+        monkeypatch,
+        [
+            "http://frontend:3005/uploads/photo.png",  # 字体源同源 → 放行
+            "data:font/ttf;base64,FAKE",  # 内联字体（data: 不发网络请求）→ 放行
+            "http://169.254.169.254/latest/meta-data/",  # 云元数据 → 拦截
+            "http://backend:8005/admin/stats",  # 内网服务 → 拦截
+            "file:///etc/passwd",  # 本地文件 → 拦截
+            "https://evil.example/track.png",  # 外网 → 拦截
+        ],
+    )
+    assert ("continue", "http://frontend:3005/uploads/photo.png") in log
+    assert ("continue", "data:font/ttf;base64,FAKE") in log
+    for blocked in (
+        "http://169.254.169.254/latest/meta-data/",
+        "http://backend:8005/admin/stats",
+        "file:///etc/passwd",
+        "https://evil.example/track.png",
+    ):
+        assert ("abort", blocked) in log
+    assert not any(action == "continue" and "evil" in url for action, url in log)
+
+
+@pytest.mark.asyncio
+async def test_render_same_origin_check_is_exact_host(monkeypatch):
+    # host 必须精确相等：前缀伪造（frontend:3005.evil.com）与协议相对写法都不能绕过
+    log = await _render_and_collect(
+        monkeypatch,
+        ["http://frontend:3005.evil.com/x.png", "http://frontend:30050/x.png"],
+    )
+    assert log == [
+        ("abort", "http://frontend:3005.evil.com/x.png"),
+        ("abort", "http://frontend:30050/x.png"),
+    ]
 

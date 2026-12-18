@@ -13,10 +13,13 @@
 - 渲染上下文禁用 JavaScript，并对 HTML 做 script/事件属性剥离（纵深防御，
   渲染对象无任何凭据）；
 - **字体/图片资源内联**：HTML 中 root-relative 的 url（/fonts/...、/uploads/...）
-  由服务端从字体源拉取并改写为 data: URL 再渲染——headless Chromium 沙箱网络
-  受限且禁用 JS，若仅靠 <base href> 让浏览器自行拉取会静默回退到系统字体
-  （表现为 PDF 中文非所选字体）；内联后渲染不再依赖浏览器外网，字体必然生效。
-  <base href> 仍注入，仅作为未被内联的绝对/异常 url 的兜底；
+  由服务端从字体源拉取并改写为 data: URL 再渲染——若仅靠 <base href> 让浏览器
+  自行拉取，在浏览器无法访问字体源时会静默回退到系统字体（表现为 PDF 中文非
+  所选字体）；内联后字体不依赖浏览器外网，必然生效；
+- **渲染期网络封锁**：Chromium 本身能访问网络，而导出 HTML 来自用户——渲染前
+  注册 page.route 拦截，只放行字体源同源请求与 data:/blob:/about: 这类不发网络
+  请求的地址，其余（其他 host、file:// 等）一律在发起前 abort，防止用户借导出
+  让服务器容器请求内网/外网地址（盲 SSRF）；
 - asyncio.Semaphore 限制并发，避免低配服务器 OOM。
 """
 from __future__ import annotations
@@ -76,6 +79,35 @@ def _mime_from_path(path: str) -> str:
     return _MIME_BY_EXT.get(f".{ext}", "application/octet-stream")
 
 
+def _is_same_origin(url: str, origin_netloc: str) -> bool:
+    """url 是否为 http(s) 且 host:port 与 origin_netloc 完全相等。
+
+    精确相等而非前缀匹配：`frontend:3005.evil.com` 这类伪造 host 不能通过。
+    """
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and parsed.netloc == origin_netloc
+
+
+def _make_render_route_guard(allowed_netloc: str):
+    """构造 Chromium 渲染期的请求拦截器。
+
+    放行：字体源同源的 http(s) 请求（<base> 兜底解析的 root-relative 图片等）、
+    以及不发网络请求的 data: / blob: / about: 地址（内联字体即 data: URL）。
+    其余一律 abort——导出 HTML 来自用户，其中的绝对 URL 不能替服务器发请求。
+    """
+    _NO_NETWORK_SCHEMES = ("data:", "blob:", "about:")
+
+    async def guard(route) -> None:
+        url = route.request.url
+        if url.startswith(_NO_NETWORK_SCHEMES) or _is_same_origin(url, allowed_netloc):
+            await route.continue_()
+        else:
+            logger.warning("已拦截导出渲染中的跨源请求（SSRF 防护）：%s", url)
+            await route.abort()
+
+    return guard
+
+
 async def _fetch_and_encode(abs_url: str, origin_netloc: str) -> Optional[str]:
     """拉取单个资源并转为 data: URL；失败返回 None（调用方保留原 url 走 <base> 兜底）。
 
@@ -84,8 +116,7 @@ async def _fetch_and_encode(abs_url: str, origin_netloc: str) -> Optional[str]:
     async with _ASSET_CACHE_LOCK:
         if abs_url in _ASSET_CACHE:
             return _ASSET_CACHE[abs_url]
-    parsed = urlparse(abs_url)
-    if parsed.scheme not in ("http", "https") or parsed.netloc != origin_netloc:
+    if not _is_same_origin(abs_url, origin_netloc):
         logger.warning("拒绝内联非同源资源（SSRF 防护）：%s", abs_url)
         return None
     try:
@@ -276,6 +307,10 @@ async def render_html_to_pdf(html: str, font_origin: str) -> PdfRenderResult:
                 "渲染服务异常，请稍后重试；若持续失败请精简简历内容"
             ) from exc
         try:
+            # 网络封锁必须先于 set_content 注册：拦截只对注册之后发起的请求生效。
+            # 字体已内联为 data: URL，这里放行的同源请求主要是 <base> 兜底的图片。
+            await page.route("**/*", _make_render_route_guard(urlparse(font_origin).netloc))
+
             # 体积护栏：内联字体后 HTML 仍异常膨胀（如误入多字体）时，直接拒绝渲染，
             # 避免把百 MB 级 HTML 喂给 Chromium 导致进程崩溃（表现为请求永久 pending）。
             if len(safe_html) > settings.pdf_export_max_inline_html_bytes:
