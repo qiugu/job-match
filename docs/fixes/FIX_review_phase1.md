@@ -71,7 +71,7 @@ uv run pytest tests/ --basetemp=.pytest-tmp -q
 
 ## 遗留风险
 
-- S1 的单测用 fake page 验证拦截逻辑；真实 Chromium 的验证是修复当天的手工复现（见第 1 节），没有固化为自动化测试。
+- S1 的单测用 fake page 验证拦截逻辑；真实 Chromium 的验证已固化为集成测试 `test_render_blocks_cross_origin_with_real_chromium`，**默认跳过**（需要本机装有 playwright Chromium），用 `PDF_EXPORT_E2E=1 uv run pytest tests/test_pdf_export_service.py -k real_chromium` 运行。已确认：拦截失效时该测试会失败，不是“无论如何都通过”。
 - 拦截器对每个被拦截的请求记一条 warning。导出 HTML 有体积上限，日志量可控，但被持续攻击时日志会增多。
 - `build_decision_model()` 的 `temperature=0.1` 仍是硬编码，未收进配置。
 - `build_decision_model` 在模块导入时执行，测试通过替换 `init_chat_model` 来断言参数。

@@ -7,9 +7,13 @@
   不启动 chromium）——否则用户 HTML 里的绝对 URL 子资源会被服务端 Chromium
   发起请求（SSRF）。
 
-真实 chromium 渲染由 Docker 冒烟验证（见 C7），不在单测范围。
+fake page 只验证拦截器的决策，验证不了它是否真的挂在真实浏览器上并先生效；
+这一层由文件末尾的真实 Chromium 集成测试覆盖（默认跳过，PDF_EXPORT_E2E=1 开启）。
 """
 
+import asyncio
+import base64
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -276,4 +280,78 @@ async def test_render_same_origin_check_is_exact_host(monkeypatch):
         ("abort", "http://frontend:3005.evil.com/x.png"),
         ("abort", "http://frontend:30050/x.png"),
     ]
+
+
+# ---------- 真实 Chromium 集成测试（默认跳过，显式开启） ----------
+#
+# fake page 只能证明「拦截器对给定 URL 做出正确决策」，证明不了「拦截器确实挂在
+# 真实浏览器上、且在子资源发起请求之前生效」——后者一旦失效（例如注册时机晚于
+# set_content、或 pattern 写错），fake 测试依然全绿。本测试起两个本地 HTTP 服务
+# （端口不同即不同源），用真实 Chromium 渲染并统计两个服务各自被请求的次数。
+#
+# 运行方式（需本机已安装 playwright chromium）：
+#   PDF_EXPORT_E2E=1 uv run pytest tests/test_pdf_export_service.py -k real_chromium
+
+_PNG_1X1 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+)
+
+_real_chromium = pytest.mark.skipif(
+    os.environ.get("PDF_EXPORT_E2E") != "1",
+    reason="真实 Chromium 测试需显式开启：PDF_EXPORT_E2E=1",
+)
+
+
+async def _serve_png(hits: dict, key: str):
+    """起一个只返回 1x1 PNG 的本地 HTTP 服务，并把每次请求记到 hits[key]。"""
+
+    async def handle(reader, writer):
+        try:
+            # 读完请求头（到空行为止）再应答，避免客户端把提前关闭当成加载失败
+            while True:
+                line = await reader.readline()
+                if line in (b"\r\n", b"\n", b""):
+                    break
+            hits[key] += 1
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\n"
+                b"Connection: close\r\n\r\n%s" % (len(_PNG_1X1), _PNG_1X1)
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+
+    return await asyncio.start_server(handle, "127.0.0.1", 0)
+
+
+@_real_chromium
+@pytest.mark.asyncio
+async def test_render_blocks_cross_origin_with_real_chromium():
+    hits = {"same": 0, "cross": 0}
+    same = await _serve_png(hits, "same")
+    cross = await _serve_png(hits, "cross")
+    same_origin = f"http://127.0.0.1:{same.sockets[0].getsockname()[1]}"
+    cross_origin = f"http://127.0.0.1:{cross.sockets[0].getsockname()[1]}"
+
+    html = (
+        "<html><head></head><body><p>resume</p>"
+        # 字体源同源图片：正常业务路径，必须仍然加载
+        f'<img src="{same_origin}/uploads/photo.png">'
+        # 跨源图片：模拟用户在导出 HTML 里夹带内网/外网地址
+        f'<img src="{cross_origin}/internal-portrait.png">'
+        "</body></html>"
+    )
+    try:
+        result = await pdf_export.render_html_to_pdf(html, same_origin)
+    finally:
+        await pdf_export.shutdown_renderer()
+        same.close()
+        cross.close()
+        await same.wait_closed()
+        await cross.wait_closed()
+
+    assert result.pdf.startswith(b"%PDF")
+    assert result.font_fallback_used is False
+    assert hits["cross"] == 0, "跨源地址被服务端 Chromium 请求了（SSRF 防护失效）"
+    assert hits["same"] >= 1, "同源图片被误拦，正常导出会缺图"
 
