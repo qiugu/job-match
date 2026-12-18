@@ -1,145 +1,80 @@
-# AGENTS.md
+# 项目 AI 协作规则
 
-面向 AI 编程助手（CodeBuddy / Cursor / Claude Code 等）的项目指南。阅读本文件可快速了解仓库结构、技术栈与协作约定。
+> 本文件只保存跨任务稳定且必须遵守的规则。请先填写项目事实；不确定的内容标记为 `TODO`，禁止 AI 自行猜测。
 
-## 项目概览
+## 1. 项目事实
 
-简历匹配 Agent（job-matcher）：一个前后端分离的应用。
+- 项目名称：JDMatch（AI 简历匹配与定制助手；仓库名 matcher，Python 包名 jobmatch，前端包名 job-match）
+- 产品目标：上传简历、粘贴目标岗位 JD，由大模型完成针对性匹配与改写，产出可直接投递的定制简历与求职话术；配套所见即所得简历编辑器、A4 实时预览、PDF 导出、岗位投递跟踪与统计分析
+- 前端技术栈：React 18 · TanStack Start / Router · Vite 7 · Tailwind CSS 3 · HeroUI · Tiptap v3 · Zustand · ECharts；包管理用 pnpm；代码位于 `frontend/`
+- 后端技术栈：Python 3.12 · FastAPI · SQLAlchemy 2（async + aiosqlite）· Pydantic v2 · LangChain / LangGraph · Alembic · PyJWT · Playwright（服务端 PDF 渲染）；依赖用 uv 管理；代码位于仓库根目录 `app/`
+- 数据库 / 缓存 / 消息队列：SQLite（默认 `./jobmatch.db`，由 `DATABASE_URL` 配置），schema 由 Alembic 统一管理（`migrations/`）；无缓存、无消息队列
+- 部署方式：生产为 Docker Compose（nginx 为唯一对外入口，宿主仅暴露 80/443，`/` → frontend:3005，`/api` 与 `/health` → backend:8005）；CI/CD 为 `.github/workflows/deploy.yml`（push main 触发：rsync 上传 → 服务器构建镜像 → 备份数据库 → `alembic upgrade head` → 健康检查）；本地开发用 `./start.sh` 一键拉起后端 8005 / 前端 3005
+- 关键模块：请维护在 `.ai-coding-kit/resources/docs/architecture.md`
 
-- **后端**：独立的 Python 服务（FastAPI + LangChain + LangGraph + SQLite），提供简历结构化存储与基于大模型的匹配/重写能力。
-- **前端**：基于 TanStack Start（React + Vite）的简历编辑器 `frontend/`（原 magic-resume）。
+## 2. 开始任务前
 
-前后端通过 REST API 通信：API 统一以 `/api` 为前缀。生产经 Nginx 同源代理（宿主 80/443），前端以相对路径 `/api` 调用，无需跨域；`VITE_JOBMATCH_API` 为空即同源相对路径，开发期可覆盖为 `http://localhost:8005`。
+1. 先检查 `git status`，识别用户已有未提交修改；不得覆盖、丢弃或重置这些修改。
+2. 阅读与当前任务相关的目录、实现、测试和文档；优先复用现有模式。
+3. 不要仅凭文件名推断行为，必须查看实现和调用方。
+4. 需求不清楚时列出关键假设、风险和待确认项；低风险可逆事项可明确假设后继续。
+5. 用户明确要求只分析时，只读，不修改文件、不执行有副作用的命令。
 
-## 目录结构
+## 3. 实现原则
 
-```
-matcher/
-├── app/                  # 后端 Python 代码（FastAPI）
-│   ├── api/              # 路由层（master.py, match.py ...）
-│   ├── core/             # 配置、数据库、LLM 客户端等核心
-│   ├── models/           # SQLAlchemy 模型
-│   ├── schemas/          # Pydantic 请求/响应模型（与前端共用 ResumeData 契约）
-│   ├── services/         # 业务逻辑、Agent、LLM 调用
-│   ├── main.py           # FastAPI 应用入口
-│   └── __init__.py
-├── frontend/             # 前端 TanStack Start 应用
-│   ├── src/              # 源码（routes, components, lib, types ...）
-│   │   ├── types/resume.ts   # 与后端对齐的 ResumeData 类型
-│   │   └── lib/jobmatch.ts    # 后端 API 客户端（读 VITE_JOBMATCH_API）
-│   ├── Dockerfile        # 前端生产镜像（node:20-alpine -> server.mjs）
-│   ├── server.mjs        # 生产静态 + SSR 服务器
-│   ├── vite.config.ts    # Vite / TanStack Start 配置
-│   └── package.json
-├── Dockerfile            # 后端生产镜像（python:3.12-slim + uv）
-├── docker-compose.yml    # 前后端一体编排（backend + frontend）
-├── pyproject.toml        # 后端 Python 依赖声明（uv 管理）
-├── uv.lock               # 后端依赖锁定文件（由 uv 生成）
-├── start.sh              # 本地一键启动脚本（开发模式）
-├── run.py                # 后端 uvicorn 启动入口
-├── .env.example          # 后端环境变量模板
-└── README.md             # 运行说明
-```
+- 优先做最小必要变更；不要顺手重构无关模块。
+- 复用项目已有的分层、命名、错误处理、日志和依赖注入方式。
+- 不创建与现有抽象重复的 Manager / Context / Runtime / Base 类，除非说明现有结构为何不足。
+- 不引入新依赖，除非说明收益、替代方案、维护成本和安全影响。
+- 不改变公共 API、数据格式或持久化语义，除非需求明确要求并说明兼容策略。
+- 不通过删除测试、放宽断言、跳过校验或吞掉异常来让任务“通过”。
+- 不硬编码密钥、令牌、个人数据或环境特定地址；不得把秘密写入日志。
+- 对并发、事务、重试、幂等、超时和异步任务要明确失败语义。
 
-## 技术栈
+## 4. 前后端契约
 
-- 后端：Python 3.12、FastAPI、Uvicorn、SQLAlchemy 2 + aiosqlite、Pydantic v2、LangChain / LangGraph、pypdf、python-dotenv。
-- 前端：Node 20、pnpm 10、React 18、TanStack Start / Router、Vite 7、Tailwind CSS 3、HeroUI、Tiptap、Zustand。
-- 部署：Docker + Docker Compose。
+- API 路径、请求 / 响应 Schema、错误格式、鉴权和分页规则以 `.ai-coding-kit/resources/docs/api-contract.md` 为准。
+- 有契约变更时，先同步接口定义和消费者，再实现双方；检查向后兼容性。
+- 前端必须覆盖 Loading、Empty、Success、Error 和必要的权限状态。
+- 服务端必须自行验证身份和权限，不能依赖前端隐藏按钮。
 
-## 常用命令
+## 5. 数据库和外部副作用
 
-### 后端（仓库根目录，使用 uv 管理）
+- 数据库结构变更必须包含迁移策略、回滚或前向修复策略、数据兼容性和验证方法。
+- 生产数据、生产数据库、云资源和正式部署操作必须人工明确批准。
+- 对消息队列 / 邮件 / 支付 / 第三方 API 等外部副作用，明确幂等键、重试边界和重复执行行为。
+- 默认使用本地或测试环境；不将生产凭据暴露给 Agent。
 
-```bash
-uv sync --no-dev                     # 创建 .venv 并安装依赖
-cp .env.example .env                 # 填入 LLM_API_KEY 等
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload
-# 或
-uv run python run.py
-```
+## 6. 验证命令（项目真实入口）
 
-健康检查：`GET http://localhost:8005/health`
+| 检查 | 命令 |
+|---|---|
+| 前端安装 / 启动 | `cd frontend && pnpm install`；启动 `pnpm dev`（http://localhost:3005） |
+| 前端 lint | `cd frontend && pnpm lint`（eslint） |
+| 前端类型检查 | `cd frontend && pnpm typecheck`（tsc --noEmit） |
+| 前端测试 | `cd frontend && pnpm test`（vitest run） |
+| 前端构建 | `cd frontend && pnpm build`（prebuild 会先生成 sitemap） |
+| 后端 lint | 暂未配置 lint 工具（无 ruff / mypy），无需执行 |
+| 后端单元测试 | 仓库根目录 `uv run pytest tests/ -q`（沙箱内须加 `--basetemp=.pytest-tmp`，且不可并发运行） |
+| 后端集成测试 | 同上 pytest 套件（含路由级用例：`test_auth_routes.py`、`test_jobs.py` 等） |
+| 数据库迁移检查 | 仓库根目录 `uv run alembic current` / `uv run alembic history`；升级 `uv run alembic upgrade head`（应用启动也会自动执行，重启前先备份 `jobmatch.db`） |
+| E2E 测试 | 无独立 E2E 套件；编辑器 Markdown 往返验证用 `cd frontend && node scripts/editor-probe/run.mjs`（Vite 打包 + 真实 Chromium） |
 
-> 依赖管理统一使用 [uv](https://docs.astral.sh/uv/)：`pyproject.toml` 声明依赖，`uv.lock` 锁定版本（需提交）。虚拟环境在 `.venv/`。
+执行前先查看 package scripts、Makefile、pyproject.toml、CI 配置等真实入口。不要臆造命令。
 
-### 前端（frontend/）
+## 7. 完成标准
 
-```bash
-pnpm install
-pnpm dev          # 开发服务器 http://localhost:3005
-pnpm build        # 产出 dist/
-pnpm start        # 生产服务器 node server.mjs（PORT=3005）
+- 需求验收条件有对应实现和验证证据。
+- 相关测试、类型检查、Lint、构建已运行；未运行的项目明确说明原因。
+- 检查 `git diff`，确认没有无关变更、秘密或意外生成文件。
+- 高风险变更经过人工审查；必要时有回滚方案。
+- 最终汇报：变更摘要、关键设计、文件清单、验证命令及结果、未验证项、风险和后续工作。
 
-pnpm generate:assets       # 重新生成首屏图多尺寸版本与 og-image
-pnpm generate:brand-icons  # 由 public/logo.svg 重新生成 icon.png / favicon.ico
-pnpm generate:sitemap      # 重新生成 sitemap.xml
-```
+## 8. 文档导航
 
-### 一键启动
-
-```bash
-./start.sh            # 本地同时启动前后端（开发模式）
-./start.sh --build    # 强制安装依赖后启动
-```
-
-### Docker 部署
-
-```bash
-cp .env.example .env
-docker compose up -d --build
-docker compose ps / logs -f / down
-```
-
-- 经 Nginx 同源代理：前端 `http://localhost`（宿主 80），后端 API 走 `/api`；健康检查 `http://localhost/health`
-- `backend`/`frontend` 仅容器网络内可见（不直映宿主端口）；如需直连调试后端：`http://localhost:8005/health`（临时 `docker compose port` 或临时 ports 映射）
-- 后端 SQLite 数据持久化于 `backend-data` 卷（`/app/data/jobmatch.db`）
-
-## 环境变量（后端 `.env`）
-
-| 变量                                                  | 说明                                                                                                        |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `LLM_API_KEY`                                         | 大模型 API Key（必填，缺失时匹配接口返回 503）                                                              |
-| `LLM_BASE_URL`                                        | OpenAI 兼容接口地址，如 `https://api.deepseek.com/v1`                                                       |
-| `LLM_MODEL`                                           | 模型名，如 `deepseek-chat`                                                                                  |
-| `LLM_PROVIDER`                                        | 厂商标识，默认 `deepseek`                                                                                   |
-| `LLM_TEMPERATURE`                                     | 采样温度，默认 `0.3`                                                                                        |
-| `CORS_ORIGINS`                                        | 前端来源，默认含 dev(3005)、Nginx 同源代理(80)、`http://frontend:3005`                                      |
-| `DATABASE_URL`                                        | SQLite 路径（默认 `sqlite+aiosqlite:///./jobmatch.db`）                                                     |
-| `AUTH_SECRET_KEY`                                     | JWT 签名密钥（生产必填，≥32 字节；留空则重启即失效）                                                        |
-| `AUTH_TOKEN_EXPIRE_MINUTES`                           | 登录令牌有效期（分钟，默认 10080）                                                                          |
-| `AUTH_ALLOW_REGISTRATION`                             | 是否开放注册（默认 true）                                                                                   |
-| `AUTH_BOOTSTRAP_USERNAME` / `AUTH_BOOTSTRAP_PASSWORD` | 初始账号（即管理员），创建时接管历史简历数据                                                                |
-| `REGISTRATION_DEFAULT_CREDITS`                        | 注册码默认授予的积分（默认 50，JD 简历匹配与话术生成共享）                                                  |
-| `RESUME_MATCH_COST`                                   | 每次 JD 简历匹配消耗的积分（默认 5）                                                                        |
-| `COVER_LETTER_COST`                                   | 每次 JD 话术生成/重生成消耗的积分（默认 1）                                                                  |
-| `PDF_EXPORT_FONT_ORIGIN`                              | 服务端 PDF 渲染的字体源：compose 默认 `http://frontend:3005`；本机 uvicorn 直跑需设 `http://localhost:3005` |
-| `PDF_EXPORT_MAX_HTML_BYTES`                           | 导出接口接收 HTML 上限（默认 2MB）                                                                          |
-| `PDF_EXPORT_TIMEOUT_SECONDS`                          | 单次渲染超时秒数（默认 30）                                                                                 |
-| `PDF_EXPORT_MAX_CONCURRENCY`                          | 渲染并发上限（默认 2，受内存约束）                                                                          |
-| `PDF_EXPORT_RATE_LIMIT_PER_HOUR`                      | 单用户每小时导出次数上限（默认 20）                                                                         |
-| `ANONYMOUS_TELEMETRY_RATE_LIMIT_PER_MINUTE`           | 两个匿名埋点端点（site-visits / growth-events）各自的单客户端 IP 60 秒窗口上限（默认 60，进程内单实例生效） |
-| `JOB_RETENTION_DAYS`                                  | 已归档（closed）岗位卡保留天数，超期自动清理（子资产转「未归类」、事件随卡删），0=禁用（默认 180）；统计区间上限与之对齐 |
-| `BACKEND_HOST` / `BACKEND_PORT`                       | 监听地址/端口                                                                                               |
-
-## 数据契约
-
-前后端共用 `ResumeData` 结构化 JSON：
-
-- 后端定义见 `app/schemas/`
-- 前端类型见 `frontend/src/types/resume.ts`
-
-修改结构时需两端同步，保持字段一致。
-
-## 约定与最佳实践
-
-- **修复问题**：从最佳实践角度分析原因再修复，不盲目打补丁。
-- **API 路由**：后端路由统一加 `/api` 前缀，按资源拆分到 `app/api/` 下独立 Router。
-- **依赖管理**：后端使用 `uv` 管理——改依赖时编辑 `pyproject.toml` 后执行 `uv lock` / `uv sync`，并提交 `uv.lock`；前端改依赖同步更新 `frontend/package.json` 并重新生成 `pnpm-lock.yaml`。
-- **数据持久化**：不要将 `jobmatch.db`、`.env` 提交进仓库（见 `.gitignore`）。
-- **数据库迁移**：schema 变更必须走 Alembic 迁移（`uv run alembic revision --autogenerate`），禁止改模型后不写迁移；应用启动会自动 `upgrade head`，因此**重启后端前先备份** `jobmatch.db`。
-- **LLM 调用**：统一经由 `app/core` 中的客户端封装，便于切换厂商（DeepSeek / 通义 / 智谱等）。
-- **品牌标识**：改标只改 `frontend/public/logo.svg`（唯一几何源），随后执行 `pnpm generate:brand-icons` 同步 `icon.png` / `favicon.ico`，并递增 `src/routes/__root.tsx` 中 favicon 的 `?v=` 版本号以刷新浏览器缓存。完整规范见 `docs/BRAND.md`。
-- **开源许可**：仓库根目录 `LICENSE` 是唯一许可源（PolyForm Noncommercial License 1.0.0，允许个人与非商业组织使用、禁止商用）；`pyproject.toml` 与 `frontend/package.json` 中的 `license` 声明须与之保持一致，README 中的许可章节说明随之同步。
-- **前端构建产物**：`frontend/dist/` 为构建输出，勿手动编辑。
-- **提交前**：确保 linter/类型检查通过；新增脚本（如 `start.sh`）需 `chmod +x`。
+- 架构与模块边界：`.ai-coding-kit/resources/docs/architecture.md`
+- API 契约：`.ai-coding-kit/resources/docs/api-contract.md`
+- 领域词汇：`.ai-coding-kit/resources/docs/domain-glossary.md`
+- 测试策略：`.ai-coding-kit/resources/docs/test-strategy.md`
+- 决策记录：`.ai-coding-kit/resources/docs/adr/`
+- 安全和 Agent 权限：`.ai-coding-kit/resources/docs/ai-security-policy.md`
