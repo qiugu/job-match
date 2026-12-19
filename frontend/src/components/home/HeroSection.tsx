@@ -55,6 +55,20 @@ export default function HeroSection() {
               </button>
             </GoDashboard>
           </div>
+
+          {/* 工序台入口（2026-11-27）：首页此前只有游客编辑器 / 简历页两个出口，
+              核心的 AI 对话工序台（建议短语、工序单）在首页没有任何入口，
+              用户从首页进去根本看不到这次改动。这里补一个轻量三级入口——
+              不占主 CTA 位置，明确标注需登录，避免把游客引向登录墙后一脸茫然。 */}
+          <GoDashboard type="match">
+            <button
+              type="submit"
+              className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-ink underline decoration-2 underline-offset-4 transition-colors hover:text-cobalt"
+            >
+              {t("hero.workbenchCta")}
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </GoDashboard>
         </AnimatedFeature>
 
         <AnimatedFeature delay={0.3}>

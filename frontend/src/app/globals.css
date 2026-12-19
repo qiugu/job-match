@@ -914,3 +914,24 @@ html.js .rv-guard[data-shown="true"] {
     animation: none;
   }
 }
+
+/* 流式产物逐条入场：匹配优化项 / 简历入口在在线轮次挂载时轻微上浮渐显，
+   与打字机、数值滚动配套；历史轮次不加此类，减少动态效果时直接显示。 */
+@keyframes ppRevealIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pp-reveal-in {
+  animation: ppRevealIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-reveal-in {
+    animation: none;
+  }
+}
