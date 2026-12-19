@@ -29,12 +29,13 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, update as sa_update
+from sqlalchemy import delete as sa_delete, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.logging import get_logger
+from app.models.conversation_message import ConversationMessage
 from app.models.cover_letter import CoverLetter
 from app.models.derived_resume import DerivedResume
 from app.models.job import (
@@ -345,6 +346,16 @@ async def delete_job(
             .where(DerivedResume.job_id == job_id)
             .values(job_id=None)
         )
+
+    # 对话消息依附于岗位（一会话=一岗位）：卡片不存在后消息即为孤儿，两种删除
+    # 模式都清理。项目无 DB 级级联，与子资产同样在应用层显式处理。
+    # 反向不成立：DELETE /api/conversations/{job_id} 只删消息、绝不碰岗位卡与资产。
+    await db.execute(
+        sa_delete(ConversationMessage).where(
+            ConversationMessage.user_id == user.id,
+            ConversationMessage.job_id == job_id,
+        )
+    )
 
     # 状态事件随卡删除（两种模式都清理）：统计口径恒等于「当前存在的岗位卡的行为」，
     # 与岗位列表页数字保持一致，避免「列表 3 张卡、统计却说 10 次投递」的认知冲突。

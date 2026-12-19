@@ -117,7 +117,9 @@ class MatchRequest(BaseModel):
     jdImages: list[str] = Field(default_factory=list)
 
 
-@router.post("", summary="创建匹配简历（触发 Agent 优化）")
+# 2.0 strangler：前端仅暴露对话式入口，本 POST 生成路由保留一个迭代作为
+# 回滚通道；下一迭代按产品级验收数据决定是否移除（规划 §4.2 / §7.1）。
+@router.post("", summary="创建匹配简历（触发 Agent 优化）", deprecated=True)
 async def create_match(
     req: MatchRequest,
     db: AsyncSession = Depends(get_db),

@@ -151,7 +151,9 @@ async def _generate_text(
         raise
 
 
-@router.post("", summary="生成话术（JD 话术匹配）")
+# 2.0 strangler：前端仅暴露对话式入口，本 POST 生成路由保留一个迭代作为
+# 回滚通道；下一迭代按产品级验收数据决定是否移除（规划 §4.2 / §7.1）。
+@router.post("", summary="生成话术（JD 话术匹配）", deprecated=True)
 async def create_cover_letter(
     req: CoverLetterRequest,
     db: AsyncSession = Depends(get_db),

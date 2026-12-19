@@ -127,6 +127,8 @@ class Settings(BaseSettings):
     # 两个匿名埋点端点（site-visits / growth-events）各自的单 IP+访客分钟窗口上限；
     # 0 以下视为无效，由 limiter 构造时拒绝。多实例部署仅对本实例生效。
     anonymous_telemetry_rate_limit_per_minute: int = 60
+    # 2.0 选简历端点（0 积分 LLM 调用）单用户每小时上限；多实例部署仅对本实例生效。
+    resume_select_rate_limit_per_hour: int = 30
 
     @property
     def cors_origin_list(self) -> List[str]:

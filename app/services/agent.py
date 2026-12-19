@@ -46,6 +46,7 @@ from app.schemas.agent import (
     MatchResult,
 )
 from app.services.match_metrics import MatchStageError, match_request, match_stage
+from app.services.preferences import render_preference_guidance
 from app.services.trace_observability import get_trace_id, record_span
 from app.services.usage import get_run_usage_callback
 
@@ -452,6 +453,8 @@ async def run_cover_letter(
     jd_text: str,
     resume_text: str,
     scene: str = "greeting",
+    *,
+    preferences: dict | None = None,
 ) -> str:
     """独立话术生成链路：单次 LLM 调用，不进 LangGraph 图。
 
@@ -466,7 +469,7 @@ async def run_cover_letter(
         scene=guidance,
         jd_text=jd_text,
         resume_text=resume_text,
-    )
+    ) + render_preference_guidance(preferences)
     try:
         resp = await asyncio.wait_for(
             model.ainvoke(prompt), timeout=settings.llm_timeout
@@ -478,6 +481,47 @@ async def run_cover_letter(
         logger.exception("话术生成失败: %s", e)
         raise RuntimeError(f"话术生成失败：{e}") from e
     return _to_text(resp.content).strip()
+
+
+async def run_cover_letter_stream(
+    jd_text: str,
+    resume_text: str,
+    scene: str = "greeting",
+    *,
+    preferences: dict | None = None,
+):
+    """流式话术生成：逐 chunk yield 文本增量（2.0 SSE 的 message delta 源）。
+
+    与 run_cover_letter 共用同一 prompt、场景白名单与偏好注入，只把
+    ``model.ainvoke`` 换成 ``model.astream``。厂商不支持流式时会退化为单个
+    chunk，SSE 调用方无需区分（规划 §4.1「兜底」）。
+
+    注意：``asyncio.CancelledError`` 继承 BaseException，不会被下面的
+    ``except Exception`` 吞掉——客户端断连时必须向上传播给编排层做片段落库。
+    """
+    if not is_configured():
+        raise RuntimeError("LLM 未配置：请在 .env 设置 LLM_API_KEY 等参数")
+
+    guidance = COVER_LETTER_SCENES.get(scene, COVER_LETTER_SCENES["greeting"])
+    prompt = COVER_LETTER_PROMPT.format(
+        scene=guidance,
+        jd_text=jd_text,
+        resume_text=resume_text,
+    ) + render_preference_guidance(preferences)
+    try:
+        async with asyncio.timeout(settings.llm_timeout):
+            async for chunk in model.astream(prompt):
+                text = _to_text(chunk.content)
+                if text:
+                    yield text
+    except asyncio.TimeoutError:
+        logger.exception("话术流式生成超时")
+        raise RuntimeError(
+            "话术生成请求超时（LLM 接口未在规定时间内响应），请稍后重试"
+        )
+    except Exception as e:  # noqa: BLE001 - 与 run_cover_letter 的错误语义保持一致
+        logger.exception("话术流式生成失败: %s", e)
+        raise RuntimeError(f"话术生成失败：{e}") from e
 
 
 def build_graph():
