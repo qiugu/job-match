@@ -47,7 +47,7 @@ async def _login(client, session, username, code, password="Pass#1234"):
     return r.json()["token"]
 
 
-async def _fake_run_cover_letter(jd_text, resume_text, scene):
+async def _fake_run_cover_letter(jd_text, resume_text, scene, **kwargs):
     return "尊敬的招聘经理：\n\n我对贵司岗位非常感兴趣。\n"
 
 

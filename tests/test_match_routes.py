@@ -58,7 +58,7 @@ async def _login(client, session, username, code, password="Pass#1234"):
 
 # 确定性伪匹配结果，绕过 LLM。
 # 当前 run_match(master_text, jd_text) 返回 3 元组：(keywords, markdown, analysis)
-async def _fake_run_match(master_text, jd_text):
+async def _fake_run_match(master_text, jd_text, **kwargs):
     md = (
         "# 项目经历\n"
         "- 主导某系统重构，QPS 提升 3 倍\n"

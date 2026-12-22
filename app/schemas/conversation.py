@@ -108,3 +108,101 @@ class ResumeSelectOut(BaseModel):
     reason: str = ""
     fallback: bool = False
     selected_by: str = "auto"
+
+
+class ContextJobOut(BaseModel):
+    """L2 任务上下文里的岗位快照：JD 原文仅供展示，jd_summary 才是入上下文的内容。"""
+
+    id: str
+    title: str = ""
+    company: str = ""
+    status: str = ""
+    jd_text: str = ""
+    jd_summary: str = ""
+    jd_total_chars: int = 0
+
+
+class ContextResumeOut(BaseModel):
+    id: str
+    title: str = ""
+    selected_by: str = "auto"
+    reason: str = ""
+
+
+class ContextLastArtifactOut(BaseModel):
+    """最近一次生成产出引用：只带类型与 id，不带全文。"""
+
+    type: str
+    id: str
+    created_at: str = ""
+
+
+class ContextEarlierOut(BaseModel):
+    """早前轮次确定性统计：折叠了多少轮、做过哪几类动作。"""
+
+    turns: int = 0
+    actions: dict[str, int] = Field(default_factory=dict)
+
+
+class ContextPreferencesOut(BaseModel):
+    """L3 用户上下文（显式偏好）。"""
+
+    tone: str | None = None
+    salutation: str | None = None
+    max_length: int | None = None
+    default_resume_id: str | None = None
+    default_resume_title: str | None = None
+
+
+class ContextMemoryOut(BaseModel):
+    """L3 自由文本长期记忆：一句一条，与固定偏好一起入上下文。"""
+
+    id: str
+    content: str
+    source: str = "user"
+
+
+class ContextHistoryItemOut(BaseModel):
+    role: str
+    content: str
+    intent: str | None = None
+    message_id: str = ""
+
+
+class ContextWindowOut(BaseModel):
+    """工作记忆窗口口径：最近 turn_limit 轮，消息总条数上限 message_cap。"""
+
+    turn_limit: int
+    message_cap: int
+    turns_in_window: int
+    messages_in_window: int
+    messages_total: int
+
+
+class ContextExcludedOut(BaseModel):
+    """剔除清单计数：抽屉据此说明「哪些没进上下文」。
+
+    payload 只统计窗口内保留的消息，避免与 tool / interrupted / out_of_window 重复计数。
+    """
+
+    system: int = 0
+    tool: int = 0
+    interrupted: int = 0
+    payload: int = 0
+    out_of_window: int = 0
+
+
+class ConversationContextOut(BaseModel):
+    """上下文抽屉响应：与 build_context() 同源的真实装配结果。"""
+
+    job_id: str
+    job: ContextJobOut
+    resume: ContextResumeOut | None = None
+    last_artifact: ContextLastArtifactOut | None = None
+    preferences: ContextPreferencesOut
+    memories: list[ContextMemoryOut] = Field(default_factory=list)
+    earlier: ContextEarlierOut
+    history: list[ContextHistoryItemOut]
+    window: ContextWindowOut
+    excluded: ContextExcludedOut
+    tokens: int

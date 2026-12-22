@@ -221,7 +221,7 @@ async def test_match_route_rejects_invalid_images_without_charging(
     before = await _credits(session, username)
     called = False
 
-    async def _fake_run_match(master_text, jd_text):
+    async def _fake_run_match(master_text, jd_text, **_kwargs):
         nonlocal called
         called = True
         return [], "", None
@@ -249,7 +249,7 @@ async def test_cover_letter_route_rejects_invalid_images(
     token, username = await _login(client, session, "jdimg-pitch")
     before = await _credits(session, username)
 
-    async def _fake_run_cover_letter(jd_text, resume_text, scene):
+    async def _fake_run_cover_letter(jd_text, resume_text, scene, **_kwargs):
         return "话术正文"
 
     monkeypatch.setattr(

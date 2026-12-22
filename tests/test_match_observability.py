@@ -35,7 +35,7 @@ async def _register(client, username: str, code: str) -> str:
     return response.json()["token"]
 
 
-async def _fake_run_match(master_text: str, jd_text: str):
+async def _fake_run_match(master_text: str, jd_text: str, **_kwargs):
     return (
         ["Python", "FastAPI"],
         "# 定制简历\n- 负责服务端开发\n",
@@ -55,7 +55,7 @@ async def _fake_run_match(master_text: str, jd_text: str):
     )
 
 
-async def _failing_run_match(master_text: str, jd_text: str):
+async def _failing_run_match(master_text: str, jd_text: str, **_kwargs):
     raise RuntimeError("模型响应超时")
 
 

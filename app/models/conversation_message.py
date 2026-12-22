@@ -1,7 +1,7 @@
 """对话消息（2.0 工作记忆 + 情景记忆的同一载体）。
 
 一会话 = 一岗位（job_id）：
-- 工作记忆：build_context() 取最近 N=6 条（去 payload 大字段）；
+- 工作记忆：build_context() 取最近 6 轮（条数封顶 18，去 payload 大字段）；
 - 情景记忆：按 job_id 拉取全量消息，供「对话历史」回看。
 
 删除语义（MVP 复审已解耦，见 docs/v2/PLAN_conversation_memory.md §4）：

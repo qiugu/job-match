@@ -22,15 +22,22 @@ import { emitConversationsChanged } from "@/lib/conversationEvents";
 import type { JdImageItem } from "@/lib/jdImages";
 import {
   acceptMatch,
+  createMemory,
   deleteConversation,
+  deleteMemory,
   getConversation,
+  getConversationContext,
   getDerivedResume,
   getPreferences,
   listJobs,
   listMasterResumes,
+  listMemories,
+  updateMemory,
   updatePreferences,
+  type ConversationContextDetail,
   type MatchAnalysis,
   type PreferencesPatch,
+  type UserMemory,
   type UserPreferences,
 } from "@/lib/jobmatch";
 import {
@@ -118,7 +125,22 @@ export default function ConversationMatchPage({
   const [lengthDraft, setLengthDraft] = useState("");
   const [defaultResumeDraft, setDefaultResumeDraft] = useState("");
   const [showPreferences, setShowPreferences] = useState(false);
+  // 长期记忆（自由文本）：抽屉打开时拉取，对话中工具写入后即时刷新
+  const [memories, setMemories] = useState<UserMemory[]>([]);
+  const [memoriesLoading, setMemoriesLoading] = useState(false);
+  const [memoriesError, setMemoriesError] = useState(false);
+  const [memoryDraft, setMemoryDraft] = useState("");
+  const [memorySaving, setMemorySaving] = useState(false);
+  const [memoryLimit, setMemoryLimit] = useState(50);
+  const [memoryMaxChars, setMemoryMaxChars] = useState(200);
   const [showContext, setShowContext] = useState(false);
+  // 抽屉数据与请求键绑定：键（会话 + 轮数 + 流式态）变化即视为加载中，
+  // 避免在 effect 里同步 setState 触发级联渲染。
+  const [contextResult, setContextResult] = useState<{
+    key: string;
+    detail: ConversationContextDetail | null;
+    error: boolean;
+  } | null>(null);
 
   const applyCredits = useAuthStore((state) => state.applyCredits);
   const router = useRouter();
@@ -135,6 +157,36 @@ export default function ConversationMatchPage({
   // - 从路由 / 侧栏切进来的历史会话才回填。
   const turnsJobIdRef = useRef<string | null>(null);
 
+  /** 刷新长期记忆列表（打开抽屉 / Agent 写入记忆后调用）。 */
+  const refreshMemories = useCallback(async () => {
+    setMemoriesLoading(true);
+    setMemoriesError(false);
+    try {
+      const data = await listMemories();
+      setMemories(data.items);
+      setMemoryLimit(data.limit);
+      setMemoryMaxChars(data.max_chars);
+    } catch {
+      setMemoriesError(true);
+    } finally {
+      setMemoriesLoading(false);
+    }
+  }, []);
+
+  /** 刷新结构化偏好（Agent 调用 update_preferences 后同步抽屉与草稿）。 */
+  const refreshPreferences = useCallback(async () => {
+    try {
+      const pref = await getPreferences();
+      setPreferences(pref);
+      setToneDraft(pref.tone);
+      setSalutationDraft(pref.salutation);
+      setLengthDraft(pref.max_length === null ? "" : String(pref.max_length));
+      setDefaultResumeDraft(pref.default_resume_id ?? "");
+    } catch {
+      // 刷新失败保留当前值，下次打开抽屉再试
+    }
+  }, []);
+
   // 登录态确认：SSR 与首帧都假定未登录，effect 在客户端确认后才允许发请求。
   useEffect(() => {
     setAuthed(hasConversationCredentials());
@@ -149,6 +201,7 @@ export default function ConversationMatchPage({
     setJobId(initialJobId);
     setTurns([]);
     turnsJobIdRef.current = null;
+    setContextResult(null);
     setStreaming(false);
     streamingRef.current = false;
     queueRef.current = [];
@@ -176,6 +229,19 @@ export default function ConversationMatchPage({
       cancelled = true;
     };
   }, [authed, t]);
+
+  // 记忆与偏好抽屉打开时重新拉取记忆，确保对话中 Agent 写入的条目可见。
+  useEffect(() => {
+    if (!authed || !showPreferences) return;
+    let cancelled = false;
+    // 异步触发：refreshMemories 会先置加载态，避免在 effect 内同步改状态。
+    Promise.resolve().then(() => {
+      if (!cancelled) void refreshMemories();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, showPreferences, refreshMemories]);
 
   // 情景记忆：切到已有会话时拉取全量消息，逐条投影回工序结构。
   // 流式期间不拉，避免服务端快照覆盖正在逐字输出的产物。
@@ -313,6 +379,42 @@ export default function ConversationMatchPage({
       cancelled = true;
     };
   }, [authed, jobId, t, streaming]);
+
+  // 上下文抽屉：打开时按需拉取后端真实装配结果；切换会话、轮次变化或流结束后
+  // 重拉，保证展示的始终是 build_context() 当前会交给决策层的内容。
+  const turnTotal = turns.length;
+  const contextRequestKey = `${jobId}:${turnTotal}:${streaming ? "stream" : "idle"}`;
+  // 由「请求键是否匹配」推导加载 / 失败 / 详情，effect 内只在异步回调里更新状态。
+  const contextMatched = contextResult?.key === contextRequestKey;
+  const contextDetail =
+    jobId !== "new" && showContext && contextMatched
+      ? contextResult?.detail ?? null
+      : null;
+  const contextError =
+    jobId !== "new" && showContext && contextMatched
+      ? Boolean(contextResult?.error)
+      : false;
+  const contextLoading =
+    authed && showContext && jobId !== "new" && !contextMatched;
+  useEffect(() => {
+    if (!authed || !showContext || jobId === "new") return;
+    let cancelled = false;
+    const requestKey = contextRequestKey;
+    getConversationContext(jobId)
+      .then((detail) => {
+        if (!cancelled) {
+          setContextResult({ key: requestKey, detail, error: false });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setContextResult({ key: requestKey, detail: null, error: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, showContext, jobId, streaming, turnTotal, contextRequestKey]);
 
   const patchTurn = useCallback(
     (turnId: string, patch: (turn: ConversationTurn) => ConversationTurn) => {
@@ -455,6 +557,18 @@ export default function ConversationMatchPage({
             const created = str(inner?.job_id) || str(data.job_id);
             if (created) bindJob(created);
           }
+          // Agent 在对话中写入记忆 / 更新偏好：即时刷新抽屉数据源，避免看到旧值。
+          if (toolName === "remember_memory") {
+            void refreshMemories();
+            // 长期记忆会影响之后每一次生成：在界面上明示写入结果，
+            // 并指向「记忆与偏好」抽屉，避免 Agent 静默落库用户却看不到。
+            const inner = outer?.result as Record<string, unknown> | undefined;
+            const action = str(inner?.action);
+            if (outer?.ok && (action === "add" || action === "update")) {
+              setNotice(t("agentMemorySaved"));
+            }
+          }
+          if (toolName === "update_preferences") void refreshPreferences();
           patchTurn(turnId, (cur) => {
             const steps = [...cur.steps];
             const targetId = toolName === "create_job"
@@ -723,6 +837,51 @@ export default function ConversationMatchPage({
     }
   };
 
+  const handleAddMemory = async () => {
+    const content = memoryDraft.trim();
+    if (!content || memorySaving) return;
+    setMemorySaving(true);
+    try {
+      const created = await createMemory(content);
+      // 幂等：重复内容后端返回既有条目，按 id 去重避免渲染两条
+      setMemories((prev) => [created, ...prev.filter((m) => m.id !== created.id)]);
+      setMemoryDraft("");
+      setNotice(t("memoryAdded"));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : t("memoryAddFailed"));
+    } finally {
+      setMemorySaving(false);
+    }
+  };
+
+  const handleDeleteMemory = async (id: string) => {
+    try {
+      await deleteMemory(id);
+      setMemories((prev) => prev.filter((m) => m.id !== id));
+      setNotice(t("memoryDeleted"));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : t("memoryDeleteFailed"));
+    }
+  };
+
+  /** 行内编辑保存：成功后用服务端返回的条目替换本地项，失败保留编辑态并提示。 */
+  const handleUpdateMemory = async (
+    id: string,
+    content: string
+  ): Promise<boolean> => {
+    const trimmed = content.trim();
+    if (!trimmed) return false;
+    try {
+      const updated = await updateMemory(id, trimmed);
+      setMemories((prev) => prev.map((m) => (m.id === id ? updated : m)));
+      setNotice(t("memoryUpdated"));
+      return true;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : t("memoryUpdateFailed"));
+      return false;
+    }
+  };
+
   /**
    * 匹配产物「编辑简历」：先采纳落库为「我的简历」（acceptMatch 幂等，重复触发复用
    * 同一 masterResumeId），再跳编辑器工作台。失败向上抛给卡片展示错误提示。
@@ -756,12 +915,12 @@ export default function ConversationMatchPage({
 
   if (!authed) {
     return (
-      <div className="pp-card m-4 p-8 text-center">
-        <h1 className="text-xl font-semibold">{t("title")}</h1>
-        <p className="mt-2 text-sm opacity-70">{t("loginRequired")}</p>
+      <div className="mx-auto my-16 max-w-sm rounded-2xl border border-line bg-ppcard p-8 text-center">
+        <h1 className="text-lg font-semibold">{t("title")}</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-xai-mute">{t("loginRequired")}</p>
         <button
           type="button"
-          className="pp-btn pp-btn--punch mt-6"
+          className="mt-6 inline-flex h-10 items-center justify-center rounded-lg bg-cobalt px-5 text-[13px] font-medium text-paper transition-colors hover:bg-cobalt-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30"
           onClick={handleUnauthorized}
         >
           {t("login")}
@@ -798,9 +957,17 @@ export default function ConversationMatchPage({
       />}
     >
       {showContext && (
-        <ContextInspector open onClose={() => setShowContext(false)} context={null} />
+        <ContextInspector
+          open
+          onClose={() => setShowContext(false)}
+          context={contextDetail}
+          loading={contextLoading}
+          error={contextError}
+          jobBound={jobId !== "new"}
+        />
       )}
       <PreferencesDrawer
+        key={showPreferences ? "memories-open" : "memories-closed"}
         open={showPreferences}
         onClose={() => setShowPreferences(false)}
         preferences={preferences}
@@ -814,23 +981,34 @@ export default function ConversationMatchPage({
         onLengthChange={setLengthDraft}
         onDefaultResumeChange={setDefaultResumeDraft}
         onSave={() => void handleSavePreferences()}
+        memories={memories}
+        memoriesLoading={memoriesLoading}
+        memoriesError={memoriesError}
+        memoryDraft={memoryDraft}
+        memoryLimit={memoryLimit}
+        memoryMaxChars={memoryMaxChars}
+        memorySaving={memorySaving}
+        onMemoryDraftChange={setMemoryDraft}
+        onAddMemory={() => void handleAddMemory()}
+        onDeleteMemory={(id) => void handleDeleteMemory(id)}
+        onUpdateMemory={handleUpdateMemory}
       />
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-y-auto px-7 py-5"
+        className="min-h-0 flex-1 overflow-y-auto px-7 py-6"
       >
         {/* 全宽对话流（取消 66ch 上限，避免右侧大片空白）；
             每轮先用户墨块（右对齐）再 Agent 回复区（左对齐全宽），角色分明。 */}
         <div className="w-full">
-        {turns.length === 0 && <p className="text-[13px] text-xai-mute">{t("empty")}</p>}
+        {turns.length === 0 && <p className="pt-16 text-center text-[13px] text-xai-mute">{t("empty")}</p>}
         {turns.map((turn, idx) => {
           const isCurrent = idx === turns.length - 1;
           const used = stepCount(turn);
           const isMatch = turn.deliverable.action === "match";
           const derivedId = turn.deliverable.match?.derivedId;
           return (
-            <article key={turn.id} className="mb-9 last:mb-0">
+            <article key={turn.id} className="mb-10 last:mb-0">
               <UserMessage text={turn.request} time={turn.createdAt} />
               <section className="mt-4" aria-label={t("assistantRole")}>
                 <TurnHeader
@@ -863,7 +1041,7 @@ export default function ConversationMatchPage({
                   />
                 )}
                 {turn.notice && (
-                  <p className="mb-2 border-l-2 border-danger pl-2 text-[12px] text-danger">
+                  <p className="mb-2 rounded-lg border-l-2 border-danger bg-blush/40 px-3 py-2 text-[12px] leading-relaxed text-danger">
                     {turn.notice}
                   </p>
                 )}

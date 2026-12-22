@@ -146,9 +146,9 @@ export function MatchDeliverable({
   // 兼容无结构化数据的旧消息（历史记录 / 回滚期）：仍渲染纯文本产物卡，但不放复制按钮。
   if (!match) {
     return (
-      <article className="mb-2 rounded-[10px] border-l-[3px] border-cobalt bg-ppcard p-4 shadow-[3px_3px_0_var(--ink)]">
-        <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2 text-[10px] text-xai-mute">
-          <span className="eb-zh">{t("matchLabel")}</span>
+      <article className="mb-2 rounded-xl border border-line bg-ppcard p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2 text-[11px] text-xai-mute">
+          <span className="font-medium text-ink-2">{t("matchLabel")}</span>
           <span className="tabular-nums">
             {data.cost > 0 ? `${data.cost} ${t("creditsUnit")}` : t("free")}
           </span>
@@ -158,19 +158,17 @@ export function MatchDeliverable({
             </span>
           )}
         </header>
-        <p className="whitespace-pre-wrap text-[13px] text-ink">
+        <p className="whitespace-pre-wrap text-[13.5px] leading-7 text-ink">
           {summaryText}
           {summaryTyping && (
-            <span className="ml-0.5 animate-pulse text-cobalt" aria-hidden>
-              ▍
-            </span>
+            <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-ink-3 align-middle" aria-hidden />
           )}
         </p>
         {data.pending && (
-          <span className="ml-0.5 animate-pulse text-cobalt">▍</span>
+          <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-ink-3 align-middle" />
         )}
         {data.interrupted && (
-          <p className="mt-2 border-t border-dashed border-line pt-2 text-[11px] text-xai-mute">
+          <p className="mt-2.5 border-t border-line pt-2 text-[11.5px] text-xai-mute">
             {t("interruptedRefundHint")}
           </p>
         )}
@@ -179,9 +177,9 @@ export function MatchDeliverable({
   }
 
   return (
-    <article className="mb-2 rounded-[10px] border-l-[3px] border-cobalt bg-ppcard p-4 shadow-[3px_3px_0_var(--ink)]">
-      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2 text-[10px] text-xai-mute">
-        <span className="eb-zh">{t("matchLabel")}</span>
+    <article className="mb-2 rounded-xl border border-line bg-ppcard p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2.5 text-[11px] text-xai-mute">
+        <span className="font-medium text-ink-2">{t("matchLabel")}</span>
         {resumeTitle && (
           <span>
             {t("matchResumeUsed")}：{resumeTitle}
@@ -208,10 +206,10 @@ export function MatchDeliverable({
                 </span>
               )}
               {scorePct !== null && (
-                <span className="eb-zh text-ink-3">{t("matchScore")}</span>
+                <span className="text-[12px] text-ink-3">{t("matchScore")}</span>
               )}
               {role && (
-                <span className="min-w-0 text-[12px] leading-snug text-ink-2">
+                <span className="min-w-0 text-[12.5px] leading-snug text-ink-2">
                   · {role}
                 </span>
               )}
@@ -219,11 +217,11 @@ export function MatchDeliverable({
           )}
 
           {reqs.length > 0 && (
-            <p className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-none text-ink-3">
+            <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-none text-ink-3">
               <span className="inline-flex items-center gap-1">
                 <Check size={11} className="text-green-ink" aria-hidden />
                 {t("matchReqMet")}
-                <span className="font-semibold tabular-nums text-ink">
+                <span className="font-medium tabular-nums text-ink-2">
                   {stats.matched}
                 </span>
               </span>
@@ -231,7 +229,7 @@ export function MatchDeliverable({
                 <span className="inline-flex items-center gap-1">
                   <Minus size={11} className="text-amber-ink" aria-hidden />
                   {t("matchReqPartial")}
-                  <span className="font-semibold tabular-nums text-ink">
+                  <span className="font-medium tabular-nums text-ink-2">
                     {stats.weak}
                   </span>
                 </span>
@@ -240,7 +238,7 @@ export function MatchDeliverable({
                 <span className="inline-flex items-center gap-1">
                   <X size={11} className="text-danger" aria-hidden />
                   {t("matchReqMissing")}
-                  <span className="font-semibold tabular-nums text-ink">
+                  <span className="font-medium tabular-nums text-ink-2">
                     {stats.missing}
                   </span>
                 </span>
@@ -250,15 +248,13 @@ export function MatchDeliverable({
 
           {fullSummary && (
             <>
-              <h4 className="mb-1 text-[12px] font-semibold text-ink">
+              <h4 className="mb-1 text-[12.5px] font-semibold text-ink">
                 {t("matchSummary")}
               </h4>
-              <p className="mb-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-2">
+              <p className="mb-3.5 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">
                 {summaryText}
                 {summaryTyping && (
-                  <span className="ml-0.5 animate-pulse text-cobalt" aria-hidden>
-                    ▍
-                  </span>
+                  <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-ink-3 align-middle" aria-hidden />
                 )}
               </p>
             </>
@@ -266,7 +262,7 @@ export function MatchDeliverable({
 
           {reqs.length > 0 && visibleReqs.length > 0 && (
             <>
-              <h4 className="mb-1.5 text-[12px] font-semibold text-ink">
+              <h4 className="mb-2 text-[12.5px] font-semibold text-ink">
                 {t("matchOptimizations")}
               </h4>
               <ul className="divide-y divide-line border-y border-line">
@@ -286,13 +282,13 @@ export function MatchDeliverable({
                     <li
                       key={i}
                       className={cn(
-                        "flex gap-2.5 py-2 first:pt-1.5 last:pb-0",
+                        "flex gap-2.5 py-2.5 first:pt-2 last:pb-0",
                         reveal && "pp-reveal-in"
                       )}
                     >
                       <span
                         className={cn(
-                          "mt-[2px] inline-flex size-[17px] shrink-0 items-center justify-center rounded-full",
+                          "mt-[2px] inline-flex size-[18px] shrink-0 items-center justify-center rounded-full",
                           meta.cls
                         )}
                       >
@@ -300,7 +296,7 @@ export function MatchDeliverable({
                         <span className="sr-only">{meta.label}</span>
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[12.5px] leading-relaxed text-ink">
+                        <p className="text-[13px] leading-relaxed text-ink">
                           {requirement}
                           {!isBlankOrNone(evidence) && (
                             <span className="text-ink-3">
@@ -313,8 +309,8 @@ export function MatchDeliverable({
                           )}
                         </p>
                         {!isBlankOrNone(suggestion) && (
-                          <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-2">
-                            <span className="eb-zh mr-1.5">
+                          <p className="mt-1 text-[12px] leading-relaxed text-ink-2">
+                            <span className="mr-1.5 text-[11.5px] text-ink-3">
                               {t("matchReqAdvice")}
                             </span>
                             {suggestion}
@@ -330,12 +326,10 @@ export function MatchDeliverable({
         </section>
       ) : (
         fullSummary && (
-          <p className="mb-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-2">
+          <p className="mb-3.5 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">
             {summaryText}
             {summaryTyping && (
-              <span className="ml-0.5 animate-pulse text-cobalt" aria-hidden>
-                ▍
-              </span>
+              <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-ink-3 align-middle" aria-hidden />
             )}
           </p>
         )
@@ -346,7 +340,7 @@ export function MatchDeliverable({
       {resumeVisible && (
       <section
         className={cn(
-          "flex flex-wrap items-center gap-2.5 border-t border-line pt-3",
+          "flex flex-wrap items-center gap-2.5 border-t border-line pt-3.5",
           reveal && "pp-reveal-in"
         )}
       >
@@ -354,7 +348,7 @@ export function MatchDeliverable({
           <p className="text-[12.5px] font-semibold text-ink">
             {t("matchResume")}
           </p>
-          <p className="mt-0.5 text-[11px] text-ink-3">
+          <p className="mt-0.5 text-[11.5px] text-ink-3">
             {optimized
               ? t("matchResumeMeta", { chars: optimized.length })
               : t("matchResumeLoading")}
@@ -364,7 +358,7 @@ export function MatchDeliverable({
           type="button"
           onClick={() => setPreviewOpen(true)}
           disabled={!optimized}
-          className="pp-btn pp-btn--punch h-9 px-3.5 text-[12px] disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-ppcard px-3.5 text-[12.5px] text-ink transition-colors hover:bg-paper-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30"
         >
           <Eye size={14} aria-hidden />
           {t("matchPreview")}
@@ -373,7 +367,7 @@ export function MatchDeliverable({
           type="button"
           onClick={() => void handleEdit()}
           disabled={!optimized || editing || !onEdit}
-          className="pp-btn pp-btn--calm h-9 px-3.5 text-[12px] disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-cobalt px-3.5 text-[12.5px] font-medium text-paper transition-colors hover:bg-cobalt-deep disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30"
         >
           <PenLine size={14} aria-hidden />
           {editing ? t("matchEditing") : t("matchEdit")}
@@ -381,14 +375,14 @@ export function MatchDeliverable({
       </section>
       )}
       {editError && !previewOpen && (
-        <p className="mt-2 text-[11.5px] text-danger">{editError}</p>
+        <p className="mt-2 text-[12px] text-danger">{editError}</p>
       )}
 
       {data.pending && (
-        <span className="ml-0.5 animate-pulse text-cobalt">▍</span>
+        <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-ink-3 align-middle" />
       )}
       {data.interrupted && (
-        <p className="mt-2 border-t border-dashed border-line pt-2 text-[11px] text-xai-mute">
+        <p className="mt-2.5 border-t border-line pt-2 text-[11.5px] text-xai-mute">
           {t("interruptedRefundHint")}
         </p>
       )}
@@ -401,14 +395,14 @@ export function MatchDeliverable({
         }}
       >
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/55" />
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/40" />
           <DialogPrimitive.Content
-            className="theme-xai fixed left-1/2 top-1/2 z-[81] flex max-h-[88vh] w-[min(920px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[14px] border-2 border-ink bg-ppcard shadow-[8px_8px_0_var(--ink)] focus:outline-none"
+            className="theme-xai fixed left-1/2 top-1/2 z-[81] flex max-h-[88vh] w-[min(920px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line bg-ppcard shadow-2xl focus:outline-none"
           >
-            <header className="flex shrink-0 items-center gap-3 border-b-2 border-ink bg-paper-2 px-5 py-3">
+            <header className="flex shrink-0 items-center gap-3 border-b border-line bg-ppcard px-5 py-3.5">
               <div className="min-w-0 flex-1">
-                <p className="eb-zh">{t("matchPreviewTitle")}</p>
-                <DialogPrimitive.Title className="truncate text-[16px] font-semibold text-ink">
+                <p className="text-[11.5px] text-xai-mute">{t("matchPreviewTitle")}</p>
+                <DialogPrimitive.Title className="truncate text-[15px] font-semibold text-ink">
                   {resumeTitle || t("matchResume")}
                 </DialogPrimitive.Title>
                 <DialogPrimitive.Description className="sr-only">
@@ -416,7 +410,7 @@ export function MatchDeliverable({
                 </DialogPrimitive.Description>
               </div>
               <DialogPrimitive.Close
-                className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line-strong text-ink-3 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cobalt"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30"
                 aria-label={t("close")}
               >
                 <X size={16} aria-hidden />
@@ -434,15 +428,15 @@ export function MatchDeliverable({
                 {editError}
               </p>
             )}
-            <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-paper-2 px-5 py-3">
-              <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-ink-3">
+            <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-paper-2/50 px-5 py-3">
+              <p className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-ink-3">
                 {t("matchPreviewHint")}
               </p>
               <button
                 type="button"
                 onClick={() => void handleEdit()}
                 disabled={editing || !onEdit}
-                className="pp-btn pp-btn--punch h-9 shrink-0 px-4 text-[12px] disabled:opacity-50"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-cobalt px-4 text-[12.5px] font-medium text-paper transition-colors hover:bg-cobalt-deep disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30"
               >
                 <PenLine size={14} aria-hidden />
                 {editing ? t("matchEditing") : t("matchEditInMyResumes")}

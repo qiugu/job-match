@@ -94,7 +94,7 @@ else:
 
 | 项 | 状态 | 原因 / 下一步 |
 | --- | --- | --- |
-| `ContextInspector` 实时数据 | 仅渲染静态说明 | 后端尚未实现 `GET /{job_id}/context` 或 `done.context`；未实现前不伪装数据（§15-E）。 |
+| `ContextInspector` 实时数据 | 已接入 `GET /api/conversations/{job_id}/context` | 返回与 `build_context()` 同源的 L3 偏好 / L2 岗位（含状态）与 JD（原文 + 150 字摘要）+ 选中简历（取库内现值）+ 最近产出引用 / L1 最近 6 轮（上限 18 条）+ 早前统计与剔除计数；不返回 system prompt、工具 schema、模型名（§15-E）。 |
 | 采纳按钮的 derived id | 已接 `done.artifact_id` | 需新后端部署后才生效；旧部署下按钮不渲染。 |
 | `mark_applied` 确认带 | 预填指令由用户点发送 | 避免直接调工具绕过 ReAct 状态机；走 `mark_job` 工具经 `transition()`。 |
 | 看板卡片「新建对话」 | 点卡片进入开场态 | 无消息岗位进入会话但 job 已绑定，页头显示岗位名而非「新会话」（N-26）。 |

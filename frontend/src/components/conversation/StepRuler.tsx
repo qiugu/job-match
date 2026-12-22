@@ -23,16 +23,16 @@ export function StepRuler({ used, capped = false }: StepRulerProps) {
           key={i}
           aria-hidden
           className={cn(
-            "size-1.5 rounded-full border",
+            "size-[5px] rounded-full",
             i < n
               ? capped && i === MAX_STEPS - 1
-                ? "border-cobalt bg-cobalt"
-                : "border-ink bg-ink"
-              : "border-line bg-transparent"
+                ? "bg-cobalt"
+                : "bg-ink-2"
+              : "bg-line"
           )}
         />
       ))}
-      <span className="ml-1 text-[10px] tabular-nums text-xai-mute">
+      <span className="ml-1 text-[11px] tabular-nums text-xai-mute">
         {n}/{MAX_STEPS}
       </span>
     </span>

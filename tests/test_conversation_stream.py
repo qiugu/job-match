@@ -170,7 +170,7 @@ async def test_match_action_charges_five_and_persists_derived(session, monkeypat
     credit_calls = _patch_common(monkeypatch, "match")
     import app.services.conversation as conv
 
-    async def fake_match(master_text, jd_text):
+    async def fake_match(master_text, jd_text, **kwargs):
         return (["Vue", "TypeScript"], "# 优化后的简历", {"score": 82})
 
     monkeypatch.setattr(conv, "run_match", fake_match)
@@ -325,3 +325,81 @@ async def test_decision_scene_is_forwarded_to_generator_and_asset(session, monke
     assert seen["scene"] == "followup"
     cover = (await session.execute(select(CoverLetter))).scalars().one()
     assert cover.scene == "followup"
+
+
+@pytest.mark.asyncio
+async def test_previous_cover_letter_is_passed_as_revision_reference(session, monkeypatch):
+    """本会话上一版话术按 L2 最近产出引用取出，作为改写参考传给生成器。"""
+    import app.services.conversation as conv
+
+    user, job, _ = await _setup(session)
+    session.add(
+        CoverLetter(id="cl-prev", user_id=user.id, job_id=job.id, content="旧版话术")
+    )
+    session.add(
+        ConversationMessage(
+            id="m-prev-artifact",
+            user_id=user.id,
+            job_id=job.id,
+            role="assistant",
+            content="旧版话术",
+            intent="cover_letter",
+            payload=json.dumps({"cover_letter_id": "cl-prev", "action": "cover_letter"}),
+            created_at=utcnow(),
+        )
+    )
+    await session.commit()
+    _patch_common(monkeypatch, "cover_letter")
+    seen: dict = {}
+
+    async def capture_stream(**kwargs):
+        seen.update(kwargs)
+        yield "新版话术"
+
+    monkeypatch.setattr(conv, "run_cover_letter_stream", capture_stream)
+    req = ConversationMessageIn(content="再短一点", scene="greeting")
+    _ = [
+        chunk
+        async for chunk in conversation_event_stream(user=user, job=job, req=req)
+    ]
+    assert seen["previous_content"] == "旧版话术"
+
+
+@pytest.mark.asyncio
+async def test_previous_cover_letter_ignored_when_foreign(session, monkeypatch):
+    """最近产出指向他人话术（异常数据）时不得作为改写参考带入 prompt。"""
+    import app.services.conversation as conv
+
+    user, job, _ = await _setup(session)
+    session.add(
+        CoverLetter(
+            id="cl-foreign", user_id="u-other", job_id=job.id, content="他人话术"
+        )
+    )
+    session.add(
+        ConversationMessage(
+            id="m-foreign-artifact",
+            user_id=user.id,
+            job_id=job.id,
+            role="assistant",
+            content="他人话术",
+            intent="cover_letter",
+            payload=json.dumps({"cover_letter_id": "cl-foreign"}),
+            created_at=utcnow(),
+        )
+    )
+    await session.commit()
+    _patch_common(monkeypatch, "cover_letter")
+    seen: dict = {}
+
+    async def capture_stream(**kwargs):
+        seen.update(kwargs)
+        yield "新版话术"
+
+    monkeypatch.setattr(conv, "run_cover_letter_stream", capture_stream)
+    req = ConversationMessageIn(content="再短一点", scene="greeting")
+    _ = [
+        chunk
+        async for chunk in conversation_event_stream(user=user, job=job, req=req)
+    ]
+    assert seen["previous_content"] == ""

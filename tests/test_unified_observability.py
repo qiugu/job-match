@@ -139,7 +139,7 @@ async def test_observability_endpoint_requires_auth(client):
 
 @pytest.mark.asyncio
 async def test_observability_endpoint_is_user_scoped(client, monkeypatch):
-    async def _fake_run_match(master_text, jd_text):
+    async def _fake_run_match(master_text, jd_text, **_kwargs):
         return (
             ["Python"],
             "# 定制简历\n",

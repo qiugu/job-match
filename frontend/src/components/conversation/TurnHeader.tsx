@@ -55,21 +55,21 @@ export function TurnHeader({
   const durationText =
     durationMs !== null ? formatDuration(durationMs, locale) : "";
   return (
-    <header className="mb-2 flex flex-wrap items-center gap-2 border-b border-line pb-1.5">
-      <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+    <header className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-xai-mute">
+      <span className="inline-flex items-center gap-1.5 font-medium text-ink">
         <span className="size-1.5 rounded-full bg-cobalt" aria-hidden />
         {t("assistantRole")}
       </span>
-      <span className="text-[11px] tabular-nums text-xai-mute">
+      <span className="tabular-nums">
         {t("roundLabel", { n: number })}
       </span>
       {timeLabel && (
-        <time dateTime={time} className="text-[11px] tabular-nums text-xai-mute">
+        <time dateTime={time} className="tabular-nums">
           {timeLabel}
         </time>
       )}
       {durationText && (
-        <span className="text-[11px] tabular-nums text-ink-3">
+        <span className="tabular-nums text-ink-3">
           {running
             ? t("elapsedRunning", { duration: durationText })
             : t("elapsed", { duration: durationText })}
@@ -78,15 +78,17 @@ export function TurnHeader({
       {used < MAX_STEPS ? (
         <StepRuler used={used} capped={capped && used >= MAX_STEPS} />
       ) : (
-        <span className="text-[10px] tabular-nums text-xai-mute">{used} 步</span>
+        <span className="text-[11px] tabular-nums text-xai-mute">{used} 步</span>
       )}
       <span
-        className={`eb-zh ml-auto rounded-full border px-2 py-0.5 text-[10px] ${
+        className={`ml-auto rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
           status === "error" || capped
-            ? "border-danger text-danger"
+            ? "bg-blush text-danger"
             : status === "awaiting"
-              ? "border-butter text-ink"
-              : "border-line text-xai-mute"
+              ? "bg-butter text-ink"
+              : status === "running"
+                ? "bg-paper-2 text-ink-2"
+                : "bg-paper-2 text-ink-3"
         }`}
       >
         {status === "running" && t("statusRunning")}

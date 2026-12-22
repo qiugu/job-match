@@ -72,3 +72,5 @@ class AgentState(TypedDict, total=False):
     markdown_content: str
     keywords: list[str]
     error: str
+    # 长期记忆渲染块（services/memories.render_memory_guidance），无记忆时为空
+    user_guidance: str

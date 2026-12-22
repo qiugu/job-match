@@ -58,7 +58,7 @@ def _patch_match(monkeypatch, action="match"):
     async def fake_refund(user_id, cost):
         return None
 
-    async def fake_match(master_text, jd_text):
+    async def fake_match(master_text, jd_text, **kwargs):
         return (["Vue"], "# 优化简历", {"score": 80})
 
     monkeypatch.setattr(conv, "run_react", fake_react)

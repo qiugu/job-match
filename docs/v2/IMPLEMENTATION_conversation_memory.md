@@ -115,3 +115,41 @@ SSE 帧：`reasoning` / `tool_call` / `tool_result` / `resume_selected` / `messa
 - **语义**：允许「只贴截图、不填文本」；截图只在首轮消费一次，失败时前端保留附件可重试。OCR 走既有服务、不单独扣积分（与 1.x 生成端点一致）。
 - **验收**：`tests/test_conversation_jd_images.py` 6 例（纯图片建档 / 400 / 503 / 已有岗位不重跑 OCR / 空 JD 仍 400 / 4 张上限）＋前端护栏 1 例；全量后端 346 passed、前端 300 passed、`tsc` 本次改动相关 0 条；OpenAPI 已含 `jd_images`（`maxItems=4`）。
 - **教训**：垂直切片换入口时，旧页的附属交互能力（截图、快捷键、附件上限等）必须逐项列清单迁移，不能只对齐主流程。
+
+## 十一、记忆装配最小改进（不新增表 / 无迁移）
+
+按「不过度设计」口径收敛记忆系统，只改装配规则与契约，数据层零变更：
+
+| 项 | 调整 |
+| --- | --- |
+| L1 窗口口径 | 从「最近 6 条消息」改为「最近 6 轮」（用户发言为一轮起点），总条数封顶 18 条；只收 `user` / `assistant` 的 `complete` 消息，`system` / `tool` / `interrupted` 不进窗口，头部半轮自动丢弃 |
+| L2 任务快照 | 岗位快照补 `company` / `status`；选中简历标题取数据库现值（简历删除后引用自动失效）；新增 `last_artifact`（最近话术/匹配产出的类型与 id，不带全文） |
+| 早前轮次 | 新增 `earlier = {turns, actions}` 确定性统计（话术/匹配/普通回复次数），不调 LLM、不落库 |
+| 话术改写 | 生成话术时若本会话有 `last_artifact` 为话术，读取 `cover_letters` 现值前 800 字作为改写参考注入 prompt（`build_cover_letter_prompt`）；旧版仍在 `cover_letters`，不建版本表 |
+| 上下文抽屉 | `GET /api/conversations/{job_id}/context` 补 `job.status`、`last_artifact`、`earlier`；`window` 改为按轮口径（`turn_limit` / `message_cap` / `turns_in_window` / `messages_in_window` / `messages_total`）；`excluded` 补 `tool`、`interrupted` |
+
+**明确未做**：新表、迁移、向量检索、LLM 自动总结、隐式行为推断、经历卡（`docs/PLAN_experience_memory.md` 仍按 `Plan.md` 延后）。
+
+**验证**：
+- 后端 `uv run pytest tests --basetemp=.pytest-tmp -q`：**369 passed, 1 skipped**；
+- 前端 `pnpm exec vitest run --no-file-parallelism --pool=forks --poolOptions.forks.singleFork=true`：**41 files / 331 passed**；
+- `npx tsc --noEmit --pretty false`：本次改动文件 0 报错（既有 i18n 遗留报错未扩大）；
+- `npx vite build --outDir /tmp/jdmatch-v2-build --emptyOutDir`：`✓ built in 1.65s`。
+
+
+## 十二、长期记忆：自由文本记忆（方案 A，保留固定偏好）
+
+问题：只靠「语气 / 称呼 / 字数 / 默认简历」四个固定字段，表达不了「不要用感叹号」「只考虑远程岗位」这类长尾偏好。方案 A 在保留结构化偏好的同时叠加用户自由文本记忆，不做向量检索与自动总结。
+
+| 项 | 实现 |
+| --- | --- |
+| 数据 | 新表 `user_memories`（`id` / `user_id` / `content` / `source=user\|agent` / `created_at` / `updated_at`），迁移 `t5u7v9w1x3y5_add_user_memories.py`；无外键，归属应用层校验。并发去重由 `(user_id, content)` 唯一索引兜底：迁移 `u6v8w0x2y4z6_add_memory_unique_constraint.py`（升级前先清理同用户同内容重复行，仅保留 id 最小一条） |
+| 服务 | `app/services/memories.py`：`MEMORY_MAX_CHARS=200`、`MEMORY_LIMIT=50`、原文精确去重（幂等）、越权/不存在 404、`render_memory_guidance()` 渲染注入块 |
+| 接口 | `GET / POST / PATCH / DELETE /api/memories`（`app/api/memories.py`）；401 未登录、404 非本人、400 校验失败 |
+| Agent 工具 | `remember_memory`（`action=add\|update\|remove`，`content` / `memory_id`），与手填共用服务入口；决策提示新增规则：只记跨会话仍成立的事、一次性要求不记、不存敏感信息、先看 `user.memories` 去重 |
+| 注入 | ① 决策上下文 `user.memories`；② 话术 `build_cover_letter_prompt(memories=...)`；③ 匹配 `run_match(guidance=...)` 追加到分析/优化提示词；ReAct 结束后重读偏好与记忆，同轮工具写入当轮生效 |
+| 前端 | `PreferencesDrawer` 改为「记忆与偏好」：上方「我的记忆」列表（添加 / 行内编辑 / 删除 / 对话来源标记 / 加载与失败态），下方「常用设置」；`ContextInspector` L3 展示长期记忆；工序单工具名可读（记住偏好 / 更新偏好）；对话中工具写入后即时刷新 |
+
+**明确未做**：向量库 / 语义检索、对话后异步总结、批量挖掘历史、记忆分类体系、版本树、过期机制。
+
+**验证**：`tests/test_user_memories.py` 10 例（API 校验与越权 / 条数上限 / 工具增改删 / 上下文与抽屉 / 提示词注入 / 同轮写入生效 / 显式意图护栏 / 并发唯一冲突 / 旧表单入口注入 / 读取失败不扣费）＋ `tests/test_conversation_context.py` 7 例 ＋ `frontend/tests/memory-drawer.test.ts` / `context-inspector.test.ts` 各 6 例；后端全量 **383 passed / 1 skipped**，前端 **44 files / 352 passed**，`tsc --noEmit` 16 条既有报错（改动文件 0 报错），`vite build` 通过；本地 `alembic current` = `head` = `u6v8w0x2y4z6`，SQLite 已核实 `user_memories` 表与两条索引（含唯一索引 `uq_user_memories_user_content`）存在；两条迁移已在数据库副本上完成 `downgrade s4t6u8w0x2y4 → upgrade head` 往返验证。

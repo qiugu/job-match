@@ -1017,6 +1017,75 @@ export function getConversation(jobId: string): Promise<ConversationHistory> {
   return request(`/api/conversations/${encodeURIComponent(jobId)}`);
 }
 
+/** 上下文抽屉数据（与后端 build_context() 同一装配口径的真实内容）。 */
+export interface ConversationContextDetail {
+  job_id: string;
+  job: {
+    id: string;
+    title: string;
+    company: string;
+    status: string;
+    jd_text: string;
+    jd_summary: string;
+    jd_total_chars: number;
+  };
+  resume: {
+    id: string;
+    title: string;
+    selected_by: string;
+    reason: string;
+  } | null;
+  last_artifact: {
+    type: string;
+    id: string;
+    created_at: string;
+  } | null;
+  preferences: {
+    tone: string | null;
+    salutation: string | null;
+    max_length: number | null;
+    default_resume_id: string | null;
+    default_resume_title: string | null;
+  };
+  /** L3 自由文本长期记忆：一句一条，与固定偏好一起注入上下文 */
+  memories: {
+    id: string;
+    content: string;
+    source: string;
+  }[];
+  earlier: {
+    turns: number;
+    actions: Record<string, number>;
+  };
+  history: {
+    role: string;
+    content: string;
+    intent: string | null;
+    message_id: string;
+  }[];
+  window: {
+    turn_limit: number;
+    message_cap: number;
+    turns_in_window: number;
+    messages_in_window: number;
+    messages_total: number;
+  };
+  excluded: {
+    system: number;
+    tool: number;
+    interrupted: number;
+    payload: number;
+    out_of_window: number;
+  };
+  tokens: number;
+}
+
+export function getConversationContext(
+  jobId: string
+): Promise<ConversationContextDetail> {
+  return request(`/api/conversations/${encodeURIComponent(jobId)}/context`);
+}
+
 /** 仅清消息：岗位卡、话术、匹配结果全部保留。 */
 export function deleteConversation(
   jobId: string
@@ -1034,6 +1103,46 @@ export function updatePreferences(patch: PreferencesPatch): Promise<UserPreferen
   return request("/api/preferences", {
     method: "PUT",
     body: JSON.stringify(patch),
+  });
+}
+
+/** 长期记忆条目：一句跨会话仍成立的偏好/背景/硬性要求。 */
+export interface UserMemory {
+  id: string;
+  content: string;
+  /** user = 用户手填；agent = 对话中由工具写入 */
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryList {
+  items: UserMemory[];
+  limit: number;
+  max_chars: number;
+}
+
+export function listMemories(): Promise<MemoryList> {
+  return request("/api/memories");
+}
+
+export function createMemory(content: string): Promise<UserMemory> {
+  return request("/api/memories", {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function updateMemory(id: string, content: string): Promise<UserMemory> {
+  return request(`/api/memories/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function deleteMemory(id: string): Promise<{ id: string; deleted: boolean }> {
+  return request(`/api/memories/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }
 

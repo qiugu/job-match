@@ -36,6 +36,7 @@ from app.models.job import Job
 from app.models.master_resume import MasterResume
 from app.models.user import User
 from app.schemas.conversation import (
+    ConversationContextOut,
     ConversationHistoryOut,
     ConversationListOut,
     ConversationMessageIn,
@@ -45,6 +46,7 @@ from app.schemas.conversation import (
     ResumeSelectRequest,
 )
 from app.services.conversation import conversation_event_stream
+from app.services.context import build_context_detail
 from app.services.jd_images import JDImageError, resolve_jd_text
 from app.services.preferences import get_preferences
 from app.services.resume_select import select_resume
@@ -280,6 +282,23 @@ async def get_conversation(
     return ConversationHistoryOut(
         job_id=job_id, messages=[_to_out(row) for row in rows]
     )
+
+
+@router.get("/{job_id}/context", summary="查看当前会话的上下文装配明细")
+async def get_conversation_context(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """上下文抽屉数据源：与 build_context() 同一装配口径。
+
+    返回三层内容（L3 固定偏好 + 长期记忆 / L2 岗位快照 + 选中简历 + 最近产出引用 / L1 最近 6 轮
+    工作记忆）与早前轮次统计、剔除计数；含岗位 JD 原文供展示；不返回 system
+    prompt 原文、工具 schema 与模型名。tokens 为已装配历史的粗估，不含本轮待发送输入。
+    """
+    job = _owned_job(await db.get(Job, job_id), user)
+    detail = await build_context_detail(db, user_id=user.id, job=job)
+    return ConversationContextOut(**detail)
 
 
 @router.delete("/{job_id}", summary="删除会话（仅清消息，岗位资产保留）")

@@ -47,6 +47,7 @@ from app.schemas.conversation import ConversationMessageIn
 from app.services.agent import run_cover_letter_stream, run_match
 from app.services.context import build_context
 from app.services.job import attach_or_create_job, promote_for_action
+from app.services.memories import list_memories, render_memory_guidance
 from app.services.preferences import get_preferences
 from app.services.quota import consume_credits, refund_credits
 from app.services.react import run_react
@@ -228,6 +229,7 @@ async def conversation_event_stream(
             )
 
             preferences = await get_preferences(db, user_id)
+            memories = await list_memories(db, user_id)
             context = await build_context(
                 db,
                 user_id=user_id,
@@ -235,6 +237,7 @@ async def conversation_event_stream(
                 current_message=req.content,
                 job=job,
                 preferences=preferences,
+                memories=memories,
             )
 
             # trace 覆盖 ReAct + 生成两段：工具的 record_span("") 依赖 ContextVar
@@ -269,6 +272,10 @@ async def conversation_event_stream(
                     {k: v for k, v in event.items() if k != "type"},
                 )
             run = await driver
+            # ReAct 期间工具可能改写了偏好或新增记忆（remember_memory /
+            # update_preferences）：生成动作前重读一次，让本轮写入同轮生效。
+            preferences = await get_preferences(db, user_id)
+            memories = await list_memories(db, user_id)
 
             decision = run.decision
             if decision is None or decision.action == "final":
@@ -372,6 +379,16 @@ async def conversation_event_stream(
                 "steps": run.steps,
                 "cost": 0 if user.unlimited_credits else cost,
             }
+            # 本会话上一版话术（仅话术生成用）：按 L2 的最近产出引用取现值，
+            # 作为改写参考带入生成 prompt；不新建版本表，旧版在 cover_letters 里。
+            previous_cover_text = ""
+            last_artifact = context.get("last_artifact") or {}
+            if action == "cover_letter" and last_artifact.get("type") == "cover_letter":
+                previous_row = await db.get(
+                    CoverLetter, str(last_artifact.get("id") or "")
+                )
+                if previous_row is not None and previous_row.user_id == user_id:
+                    previous_cover_text = previous_row.content or ""
             generation_started = time.perf_counter()
             try:
                 with trace_context(trace_id):
@@ -383,6 +400,8 @@ async def conversation_event_stream(
                                 resume_text=resume_text,
                                 scene=scene,
                                 preferences=preferences,
+                                memories=memories,
+                                previous_content=previous_cover_text,
                             ):
                                 buffer.append(delta)
                                 yield sse_frame("message", {"delta": delta})
@@ -402,7 +421,9 @@ async def conversation_event_stream(
                             yield sse_frame("stage", {"text": text})
                         async with track_llm(ENDPOINT_MATCH, user_id=user_id):
                             keywords, resume_md, analysis = await run_match(
-                                master_text=resume_text, jd_text=job.jd_text
+                                master_text=resume_text,
+                                jd_text=job.jd_text,
+                                guidance=render_memory_guidance(memories),
                             )
                         derived_id = await _persist_derived(
                             db,

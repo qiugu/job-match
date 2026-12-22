@@ -19,6 +19,7 @@ from app.models.job import JOB_STATUS_RESUME_READY, Job
 from app.models.job_event import JobStatusEvent
 from app.models.master_resume import MasterResume
 from app.models.user import User
+from app.services.agent import build_cover_letter_prompt
 from app.services.context import build_context
 from app.services.preferences import render_preference_guidance
 from app.services.react import MAX_STEPS, AgentDecision, run_react
@@ -87,6 +88,28 @@ def test_render_preference_guidance_is_deterministic():
     assert "极简" in text and "李老师" in text and "120" in text
 
 
+def test_cover_letter_prompt_includes_previous_version_when_present():
+    base = build_cover_letter_prompt(
+        jd_text="前端", resume_text="简历", scene="greeting"
+    )
+    assert "上一版话术" not in base
+
+    prev = "上一版内容" * 300  # 超过 800 字上限
+    prompt = build_cover_letter_prompt(
+        jd_text="前端",
+        resume_text="简历",
+        scene="followup",
+        preferences={"tone": "concise"},
+        previous_content=prev,
+    )
+    assert "上一版话术" in prompt
+    assert "不要照抄" in prompt
+    assert prev[:800] in prompt
+    assert prev[:801] not in prompt
+    # 偏好约束仍然生效
+    assert "极简" in prompt
+
+
 @pytest.mark.asyncio
 async def test_select_resume_hint_skips_llm_and_single_call(session, monkeypatch):
     import app.services.resume_select as rs
@@ -149,9 +172,10 @@ async def test_select_resume_falls_back_on_llm_error(session, monkeypatch):
 
 
 def test_tool_registry_is_closed_and_has_function_calling_schemas():
-    assert len(TOOL_REGISTRY) == 8
+    assert len(TOOL_REGISTRY) == 9
+    assert "remember_memory" in TOOL_REGISTRY
     schemas = tool_schemas()
-    assert len(schemas) == 8
+    assert len(schemas) == 9
     assert all("parameters" in s and s["name"] for s in schemas)
 
 

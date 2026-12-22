@@ -3,9 +3,15 @@
  * 发送键位保留 Cmd/Ctrl+Enter——中文候选框展开时 Enter 用于上屏，
  * 改成 Enter 发送会误发半句（§15-C 的同类理由）。
  *
- * 首轮 JD 截图附件（v3 导航定稿后从右侧 aside 迁入）：粘贴/拖放图片在
- * textarea 上方显示为附件 chip，与 1.x 表单页 JdImageUploader 同能力、
- * 但只保留「粘贴 + 拖放 + chip 移除」的最小交互，不搬整套工具条。
+ * 首轮 JD 截图附件（v3 导航定稿后从右侧 aside 迁入）：参考主流对话输入框
+ * （ChatGPT / Claude / Gemini）的做法，附件与输入文字必须在**同一个输入盒**内——
+ *   - 缩略图排（chip）贴在输入盒顶部、textarea 之上，和提示词同属一块底板，
+ *     发送前一眼可见「图 + 文」是一条消息；
+ *   - 输入盒底部工具条左侧是「添加图片」图标键（选图 / 打开文件选择），
+ *     右侧仍是停止 / 发送，键位不变；
+ *   - 粘贴（任意焦点在盒内）与拖放落在整个输入盒上（拖入时盒内墨蓝虚线浮层）；
+ *   - 超限 / 类型 / 体积 / 加载失败在盒内就近报错，不再静默吞掉；
+ *   - 首轮（未绑岗位）才接受 JD 截图：绑定岗位后按钮置灰，点击/拖入会说明原因。
  *
  * 建议短语（DESIGN §M17）：常驻三枚 chip，点击只把短语填进输入框并聚焦，
  * 由用户在输入框里按发送键确认提交（不直接发出、不扣分）。
@@ -27,18 +33,21 @@ import {
   useEffect,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Send, Square, X } from "lucide-react";
+import { ImageIcon, ImagePlus, Loader2, Send, Square, X } from "lucide-react";
 import { useTranslations } from "@/i18n/compat/client";
 import {
   ALLOWED_JD_IMAGE_MIME,
+  MAX_JD_IMAGES,
   checkJdImageCapacity,
   estimateDataUrlBytes,
   imageFileToDataUrl,
   validateJdImage,
   type JdImageItem,
+  type JdImageRejectReason,
 } from "@/lib/jdImages";
 import { nextSuggestions, type UsedActions } from "./suggestions";
 import type { QueuedMessage } from "./types";
@@ -75,6 +84,11 @@ function readStoredHeight(): number {
   } catch {
     return COMPOSER_DEFAULT_HEIGHT;
   }
+}
+
+/** 每次粘贴 / 选择 / 拖入的图片条目 id（同一毫秒内多张也不撞）。 */
+function makeImageId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 interface ComposerDockProps {
@@ -117,6 +131,8 @@ export function ComposerDock({
   const t = useTranslations("conversation");
   const tJd = useTranslations("jobmatch");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startY: number;
@@ -124,50 +140,148 @@ export function ComposerDock({
     currentHeight: number;
   } | null>(null);
   const [inputHeight, setInputHeight] = useState(readStoredHeight);
+  // 图片交互态：处理中（读文件 / 压缩）、拖入高亮、盒内反馈（错误 / 说明）。
+  const [busy, setBusy] = useState(false);
+  // 同步互斥与最新列表引用：拖放 / 粘贴 / 选图可能并发（state 更新是异步的，
+  // 闭包里的 busy 与 jdImages 可能仍是旧值），用 ref 保证后到的一批不会覆盖前一批。
+  const busyRef = useRef(false);
+  const jdImagesRef = useRef(jdImages);
+  useEffect(() => {
+    jdImagesRef.current = jdImages;
+  }, [jdImages]);
+  const [dragActive, setDragActive] = useState(false);
+  const [attachmentNotice, setAttachmentNotice] = useState<{
+    tone: "error" | "hint";
+    text: string;
+  } | null>(null);
   const suggestions = nextSuggestions(usedActions);
   // 首轮（未绑岗位）才接受 JD 截图；绑定后附件清空、不再可贴。
   const attachmentsEnabled = !jobBound && !streaming;
+  const imageLimitReached = jdImages.length >= MAX_JD_IMAGES;
+  // 不可用时的原因说明：按钮置灰、拖入/粘贴被拦都会显示同一句。
+  const unavailableHint = jobBound
+    ? t("composerImagesFirstTurnOnly")
+    : t("composerImagesReplyBusy");
   // 当前输入恰好是带单价的建议短语：发送前在提示行预告消耗（替代旧弹窗确认）。
   const trimmedValue = value.trim();
   const paidSuggestion = suggestions.find(
     (suggestion) => t(suggestion.phraseKey) === trimmedValue && suggestion.fee > 0
   );
 
+  /** 校验失败原因 → 盒内文案（复用 jobmatch 命名空间的既有文案）。 */
+  const rejectMessage = useCallback(
+    (reason: JdImageRejectReason | "limit" | "total"): string => {
+      switch (reason) {
+        case "limit":
+          return tJd("jdImagesLimit", { max: String(MAX_JD_IMAGES) });
+        case "total":
+          return tJd("jdImagesTotalTooLarge");
+        case "size":
+          return tJd("jdImagesTooLarge");
+        case "type":
+        case "format":
+          return tJd("jdImagesType");
+        default:
+          return tJd("jdImagesLoadFailed");
+      }
+    },
+    [tJd]
+  );
+
   const addFiles = useCallback(
     async (files: File[]) => {
-      if (!attachmentsEnabled || files.length === 0) return;
-      const items: JdImageItem[] = [];
-      for (const file of files) {
-        if (
-          file.type &&
-          !(ALLOWED_JD_IMAGE_MIME as readonly string[]).includes(file.type)
-        ) {
-          continue;
-        }
-        try {
-          const dataUrl = await imageFileToDataUrl(file);
+      if (files.length === 0) return;
+      if (busyRef.current) return;
+      if (!attachmentsEnabled) {
+        setAttachmentNotice({ tone: "hint", text: unavailableHint });
+        return;
+      }
+      busyRef.current = true;
+      setBusy(true);
+      setAttachmentNotice(null);
+      try {
+        const items: JdImageItem[] = [];
+        for (const file of files) {
+          // File.type 为空时（部分拖拽场景）交给后续 data URL 校验兜底。
+          if (
+            file.type &&
+            !(ALLOWED_JD_IMAGE_MIME as readonly string[]).includes(file.type)
+          ) {
+            setAttachmentNotice({ tone: "error", text: rejectMessage("type") });
+            return;
+          }
+          let dataUrl: string;
+          try {
+            dataUrl = await imageFileToDataUrl(file);
+          } catch {
+            setAttachmentNotice({ tone: "error", text: rejectMessage("format") });
+            return;
+          }
           const checked = validateJdImage(dataUrl);
-          if (!checked.ok) continue;
+          if (!checked.ok) {
+            setAttachmentNotice({
+              tone: "error",
+              text: rejectMessage(checked.reason),
+            });
+            return;
+          }
           items.push({
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            id: makeImageId(),
             dataUrl,
             name: file.name || "pasted-image",
             source: file.name ? "file" : "paste",
           });
-        } catch {
-          /* 单张失败不影响其余 */
         }
+        const current = jdImagesRef.current;
+        const capacity = checkJdImageCapacity(
+          current.map((item) => estimateDataUrlBytes(item.dataUrl)),
+          items.map((item) => estimateDataUrlBytes(item.dataUrl))
+        );
+        if (!capacity.ok) {
+          setAttachmentNotice({
+            tone: "error",
+            text: rejectMessage(capacity.reason),
+          });
+          return;
+        }
+        onJdImagesChange([...current, ...items]);
+        // 贴完图把焦点交还输入框，直接接着写提示词（图与文同一条消息）。
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
       }
-      if (items.length === 0) return;
-      const capacity = checkJdImageCapacity(
-        jdImages.map((item) => estimateDataUrlBytes(item.dataUrl)),
-        items.map((item) => estimateDataUrlBytes(item.dataUrl))
-      );
-      if (!capacity.ok) return;
-      onJdImagesChange([...jdImages, ...items]);
     },
-    [attachmentsEnabled, jdImages, onJdImagesChange]
+    [
+      attachmentsEnabled,
+      onJdImagesChange,
+      rejectMessage,
+      unavailableHint,
+    ]
   );
+
+  const removeImage = useCallback(
+    (id: string) => {
+      setAttachmentNotice(null);
+      onJdImagesChange(jdImages.filter((item) => item.id !== id));
+    },
+    [jdImages, onJdImagesChange]
+  );
+
+  /** 点击工具条「添加图片」：可用则开文件选择；不可用/已满时在盒内说明。 */
+  const handleAddClick = () => {
+    if (busyRef.current) return;
+    if (!attachmentsEnabled) {
+      setAttachmentNotice({ tone: "hint", text: unavailableHint });
+      return;
+    }
+    if (imageLimitReached) {
+      setAttachmentNotice({ tone: "error", text: rejectMessage("limit") });
+      return;
+    }
+    setAttachmentNotice(null);
+    fileInputRef.current?.click();
+  };
 
   const persistHeight = useCallback((value: number) => {
     try {
@@ -220,6 +334,15 @@ export function ComposerDock({
     }
   };
 
+  // 指针捕获被动丢失（切窗、系统手势、触屏取消等）时同样收尾并保存，
+  // 否则 dragRef 残留会让下一次拖动沿用旧的起始高度。
+  const handleResizeLost = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    persistHeight(drag.currentHeight);
+  };
+
   const handleResizeKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 32 : 16;
     let next: number | null = null;
@@ -231,9 +354,9 @@ export function ComposerDock({
     commitHeight(next);
   };
 
-  // 粘贴监听：聚焦输入区后 Ctrl/⌘+V 接住纯图片粘贴；混合文本/图片粘贴交还浏览器。
+  // 粘贴监听：焦点在输入盒内（输入框或盒内按钮）时接住纯图片粘贴；
+  // 混合文本/图片粘贴交还浏览器。已绑岗位时拦下并在盒内说明原因。
   useEffect(() => {
-    if (!attachmentsEnabled) return;
     const onPaste = (event: ClipboardEvent) => {
       const items = event.clipboardData?.items;
       if (!items) return;
@@ -249,19 +372,53 @@ export function ComposerDock({
       if (files.length === 0 || hasText) return;
       const active = document.activeElement;
       const inside =
-        active === textareaRef.current ||
-        textareaRef.current?.contains(active);
+        !active ||
+        active === boxRef.current ||
+        Boolean(boxRef.current?.contains(active));
       if (!inside) return;
       event.preventDefault();
       void addFiles(files);
     };
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, [addFiles, attachmentsEnabled]);
+  }, [addFiles]);
+
+  // 拖放只认文件（避免拖动选中文字时误亮拖放浮层）。
+  const isFileDrag = (event: ReactDragEvent<HTMLDivElement>): boolean =>
+    Array.from(event.dataTransfer.types ?? []).includes("Files");
+
+  const handleDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(event)) return;
+    // 无论是否可用都 preventDefault：否则拖入已绑岗位的会话会把图片
+    // 丢给浏览器直接打开，页面被整张图替换。
+    event.preventDefault();
+    event.dataTransfer.dropEffect =
+      attachmentsEnabled && !busy && !imageLimitReached ? "copy" : "none";
+    if (attachmentsEnabled && !busy) setDragActive(true);
+  };
+
+  const handleDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+    // 仅当指针真正离开整个输入盒时才复位，避免在子元素间移动时闪烁。
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDragActive(false);
+  };
+
+  const handleDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    setDragActive(false);
+    if (!attachmentsEnabled) {
+      setAttachmentNotice({ tone: "hint", text: unavailableHint });
+      return;
+    }
+    void addFiles(Array.from(event.dataTransfer.files));
+  };
 
   return (
-    <div className="border-t border-line-strong bg-paper px-7 pb-4 pt-1">
-      {/* 顶部拖拽把手：上下拖动调整输入区高度；双击恢复默认；键盘 ↑/↓ 微调 */}
+    <div className="bg-paper px-7 pb-4">
+      {/* 顶部拖拽把手：整条分割线本身就在把手里（border-t 画在把手上、无上内边距），
+          命中带 24px 高、全宽、触摸可达；旧版横线在把手上方 5px 处，用户抓线会拖不动。
+          上下拖动调整输入区高度；双击恢复默认；键盘 ↑/↓ 微调 */}
       <div
         role="separator"
         aria-orientation="horizontal"
@@ -275,19 +432,20 @@ export function ComposerDock({
         onPointerMove={handleResizeMove}
         onPointerUp={handleResizeEnd}
         onPointerCancel={handleResizeEnd}
+        onLostPointerCapture={handleResizeLost}
         onKeyDown={handleResizeKey}
         onDoubleClick={() => commitHeight(COMPOSER_DEFAULT_HEIGHT)}
-        className="group -mx-7 flex h-4 cursor-row-resize touch-none select-none items-center justify-center focus-visible:outline-none"
+        className="group -mx-7 flex h-6 cursor-row-resize touch-none select-none items-center justify-center border-t border-line-strong focus-visible:outline-none"
       >
         <span
-          className="h-[3px] w-10 rounded-full bg-line-strong transition-colors group-hover:bg-cobalt group-focus-visible:bg-cobalt"
+          className="h-1 w-10 rounded-full bg-line transition-colors group-hover:bg-cobalt/60 group-focus-visible:bg-cobalt group-active:bg-cobalt"
           aria-hidden
         />
       </div>
       {/* 与手稿区同一左缘 / 同宽（全宽），对话输入区与正文列对齐 */}
       <div className="w-full">
       <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
-        <span className="eb-zh text-[10px] text-xai-mute">{t("suggestLabel")}</span>
+        <span className="text-[11px] text-xai-mute">{t("suggestLabel")}</span>
         {suggestions.map((suggestion) => {
           const blocked = suggestion.requiresJob && !jobBound;
           return (
@@ -309,10 +467,10 @@ export function ComposerDock({
                   el.setSelectionRange(el.value.length, el.value.length);
                 });
               }}
-              className={`eb-zh rounded-md border border-line-strong bg-paper text-ink px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cobalt ${
+              className={`rounded-full border border-line-strong bg-paper text-ink px-2.5 py-1 text-[11.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30 ${
                 blocked
                   ? "cursor-not-allowed opacity-50"
-                  : "hover:border-cobalt hover:text-cobalt"
+                  : "hover:border-cobalt/50 hover:text-cobalt"
               }`}
             >
               {t(suggestion.phraseKey)}
@@ -324,51 +482,22 @@ export function ComposerDock({
         })}
       </div>
 
-      {/* 首轮 JD 截图附件 chip */}
-      {jdImages.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2">
-          {jdImages.map((item) => (
-            <div
-              key={item.id}
-              className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-line-strong bg-paper"
-            >
-              <img
-                src={item.dataUrl}
-                alt={item.name}
-                className="h-full w-full object-cover"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  onJdImagesChange(jdImages.filter((i) => i.id !== item.id))
-                }
-                disabled={streaming}
-                aria-label={tJd("jdImagesRemove")}
-                className="absolute right-0.5 top-0.5 flex h-[16px] w-[16px] items-center justify-center rounded-full bg-ink text-paper hover:bg-danger disabled:cursor-not-allowed"
-              >
-                <X className="h-2.5 w-2.5" aria-hidden="true" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* 待发送队列：Agent 回复期间提交的消息在这里等待，按序自动发出，可单独移除 */}
       {queue.length > 0 && (
         <div
-          className="mb-2 rounded-[10px] border border-dashed border-line-strong bg-paper-2 px-3 py-2"
+          className="mb-2 rounded-xl border border-line bg-paper-2/60 px-3 py-2"
           aria-label={t("queueLabel", { count: queue.length })}
         >
-          <p className="eb-zh mb-1.5 text-[10px] text-xai-mute">
+          <p className="mb-1.5 text-[11px] text-xai-mute">
             {t("queueLabel", { count: queue.length })}
           </p>
           <ul className="flex flex-col gap-1">
             {queue.map((item, index) => (
               <li
                 key={item.id}
-                className="flex items-start gap-2 rounded-md border border-line bg-paper px-2 py-1 text-[12px] leading-snug text-ink"
+                className="flex items-start gap-2 rounded-lg border border-line bg-ppcard px-2.5 py-1.5 text-[12.5px] leading-snug text-ink"
               >
-                <span className="mt-px shrink-0 text-[10px] tabular-nums text-cobalt">
+                <span className="mt-px shrink-0 text-[11px] tabular-nums text-ink-3">
                   {index + 1}
                 </span>
                 <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -379,7 +508,7 @@ export function ComposerDock({
                   onClick={() => onRemoveQueued(item.id)}
                   aria-label={t("queueRemove")}
                   title={t("queueRemove")}
-                  className="mt-px shrink-0 rounded p-0.5 text-ink-3 transition-colors hover:bg-ink hover:text-paper focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cobalt"
+                  className="mt-px shrink-0 rounded p-0.5 text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cobalt"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -390,23 +519,88 @@ export function ComposerDock({
       )}
 
       {/* 输入盒（样张 .composer-in）：白底 + 1px 边 + 10px 圆角，聚焦时钴蓝边环。
-          留足 96px 最小高度，避免输入区被压成一条细缝。 */}
+          附件缩略图、报错、textarea 与工具条共处同一块底板（图 + 文 = 一条消息）；
+          拖入文件时整盒进入钴蓝虚线态；留足 96px 最小高度避免被压成细缝。 */}
       <div
-        className="flex items-end gap-2 rounded-[10px] border border-line-strong bg-paper p-2 pl-3 transition-colors focus-within:border-cobalt focus-within:ring-1 focus-within:ring-cobalt"
-        onDragOver={(event) => {
-          if (!attachmentsEnabled) return;
-          event.preventDefault();
-        }}
-        onDrop={(event) => {
-          if (!attachmentsEnabled) return;
-          event.preventDefault();
-          void addFiles(Array.from(event.dataTransfer.files));
-        }}
+        ref={boxRef}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`relative flex flex-col rounded-2xl border bg-ppcard shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-colors focus-within:border-cobalt focus-within:ring-2 focus-within:ring-cobalt/15 ${
+          dragActive ? "border-cobalt ring-2 ring-cobalt/15" : "border-line-strong"
+        }`}
       >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            // 允许连续选择同一个文件
+            event.target.value = "";
+            void addFiles(files);
+          }}
+        />
+
+        {/* 附件缩略图排：在输入盒内部、textarea 之上，与提示词同一条消息 */}
+        {jdImages.length > 0 && (
+          <div
+            role="group"
+            aria-label={tJd("jdImagesLabel")}
+            className="flex flex-wrap items-center gap-2 border-b border-line px-3 pb-2 pt-2.5"
+          >
+            {jdImages.map((item) => (
+              <div
+                key={item.id}
+                className="jd-chip-in relative h-14 w-14 shrink-0 overflow-hidden rounded-md border border-line-strong bg-paper-2"
+              >
+                <img
+                  src={item.dataUrl}
+                  alt={item.name}
+                  title={item.name}
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeImage(item.id)}
+                  disabled={streaming}
+                  aria-label={tJd("jdImagesRemove")}
+                  title={tJd("jdImagesRemove")}
+                  className="absolute right-0.5 top-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-ink text-paper transition-colors hover:bg-danger disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            <span
+              className="ml-auto self-end pb-0.5 text-[11px] tabular-nums text-xai-mute"
+              aria-live="polite"
+            >
+              {jdImages.length}/{MAX_JD_IMAGES}
+            </span>
+          </div>
+        )}
+
+        {/* 盒内反馈：校验失败（alert）或用不了的原因说明（status），就近贴在盒里 */}
+        {attachmentNotice && (
+          <p
+            role={attachmentNotice.tone === "error" ? "alert" : "status"}
+            className={`px-3 pb-1 pt-2 text-[11.5px] ${
+              attachmentNotice.tone === "error" ? "text-danger" : "text-xai-mute"
+            }`}
+          >
+            {attachmentNotice.text}
+          </p>
+        )}
+
         <textarea
           ref={textareaRef}
           rows={3}
-          className="w-full min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
+          className="w-full min-w-0 resize-none bg-transparent px-3.5 pb-1 pt-3 text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
           style={{ height: inputHeight }}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -419,39 +613,87 @@ export function ComposerDock({
           placeholder={t("inputPlaceholder")}
           aria-label={t("inputPlaceholder")}
         />
-        {streaming && (
+
+        {/* 盒内工具条：左侧加图片，右侧停止 / 发送 */}
+        <div className="flex items-center gap-2 px-2.5 pb-2">
           <button
             type="button"
-            onClick={onStop}
-            className="pp-btn pp-btn--ghost mb-0.5 flex h-9 shrink-0 items-center gap-1.5 px-3 text-[12px]"
-            aria-label={t("stop")}
+            onClick={handleAddClick}
+            aria-disabled={!attachmentsEnabled || busy}
+            aria-label={t("composerImagesAdd")}
+            title={
+              attachmentsEnabled
+                ? t("composerImagesTooltip")
+                : unavailableHint
+            }
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30 ${
+              attachmentsEnabled && !busy
+                ? "text-ink-3 hover:bg-paper-2 hover:text-ink"
+                : "cursor-not-allowed text-ink-3 opacity-45"
+            }`}
           >
-            <Square size={13} aria-hidden />
-            {t("stop")}
+            {busy ? (
+              <Loader2
+                className="h-4 w-4 animate-spin text-cobalt"
+                aria-hidden="true"
+              />
+            ) : (
+              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
-        )}
-        {(!streaming || value.trim()) && (
-          <button
-            type="button"
-            onClick={onSend}
-            disabled={!value.trim()}
-            className={`pp-btn ${streaming ? "pp-btn--ghost" : "pp-btn--punch"} mb-0.5 flex h-9 shrink-0 items-center gap-1.5 px-3 text-[12px] disabled:opacity-50`}
-            aria-label={streaming ? t("queueSend") : t("send")}
-          >
-            <Send size={13} aria-hidden />
-            {streaming ? t("queueSend") : t("send")}
-          </button>
+          {attachmentsEnabled && jdImages.length === 0 && !attachmentNotice && (
+            <span className="hidden truncate text-[11px] text-xai-mute sm:inline">
+              {t("composerImagesDropHint")}
+            </span>
+          )}
+          {streaming && (
+            <button
+              type="button"
+              onClick={onStop}
+              className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-ppcard px-3 text-[12.5px] text-ink transition-colors hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30"
+              aria-label={t("stop")}
+            >
+              <Square size={13} aria-hidden />
+              {t("stop")}
+            </button>
+          )}
+          {(!streaming || value.trim()) && (
+            <button
+              type="button"
+              onClick={onSend}
+              disabled={!value.trim()}
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt/30 disabled:cursor-not-allowed disabled:opacity-50 ${
+                streaming
+                  ? "border border-line bg-ppcard text-ink hover:bg-paper-2"
+                  : "ml-auto bg-cobalt text-paper hover:bg-cobalt-deep"
+              }`}
+              aria-label={streaming ? t("queueSend") : t("send")}
+            >
+              <Send size={13} aria-hidden />
+              {streaming ? t("queueSend") : t("send")}
+            </button>
+          )}
+        </div>
+
+        {/* 拖放瞬时浮层：整盒进入钴蓝虚线态，松开即贴上截图 */}
+        {dragActive && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-cobalt bg-ppcard/95">
+            <ImageIcon className="h-5 w-5 text-cobalt" aria-hidden="true" />
+            <span className="text-[13px] font-medium text-ink">
+              {tJd("jdImagesEmpty")}
+            </span>
+          </div>
         )}
       </div>
-      <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-1 text-[10px] text-xai-mute">
+      <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-1 text-[11px] text-xai-mute">
         <span>{t("sendHint")}</span>
         {paidSuggestion && (
-          <span className="eb-zh text-cobalt">
+          <span className="text-cobalt">
             {t("suggestCostHint", { count: paidSuggestion.fee })}
           </span>
         )}
         {streaming && (
-          <span className="eb-zh text-cobalt">{t("queueHint")}</span>
+          <span className="text-cobalt">{t("queueHint")}</span>
         )}
       </p>
       </div>
