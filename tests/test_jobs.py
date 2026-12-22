@@ -84,11 +84,11 @@ async def _direct_login(session, username, password="Pass#1234") -> str:
     return token
 
 
-async def _fake_run_cover_letter(jd_text, resume_text, scene):
+async def _fake_run_cover_letter(jd_text, resume_text, scene, **_kwargs):
     return "尊敬的招聘经理：\n\n我对贵司岗位非常感兴趣。\n"
 
 
-async def _fake_run_match(master_text, jd_text):
+async def _fake_run_match(master_text, jd_text, **_kwargs):
     md = "# 项目经历\n- 主导系统重构\n\n# 专业技能\n- Python\n"
     analysis = {"score": 0.6, "role": "后端工程师", "summary": "匹配良好"}
     return (["Python"], md, analysis)

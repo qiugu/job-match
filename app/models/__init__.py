@@ -14,6 +14,9 @@ from app.models.site_visit_event import SiteVisitEvent
 from app.models.growth_event import GrowthEvent
 from app.models.trace import Trace
 from app.models.span import Span
+from app.models.user_preference import UserPreference
+from app.models.conversation_message import ConversationMessage
+from app.models.user_memory import UserMemory
 
 __all__ = [
     "User",
@@ -31,4 +34,7 @@ __all__ = [
     "GrowthEvent",
     "Trace",
     "Span",
+    "UserPreference",
+    "ConversationMessage",
+    "UserMemory",
 ]

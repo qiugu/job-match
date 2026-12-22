@@ -50,6 +50,11 @@ ENDPOINT_AI_RESUME_IMPORT = "ai.resume_import"
 ENDPOINT_AI_TRANSLATE = "ai.translate"
 # JD 截图 → 文本的 OCR 前置（匹配链路的一部分，但独立观测：图片数/字符数/有无文字）
 ENDPOINT_JD_IMAGE_OCR = "jd.image_ocr"
+# 2.0 Agent MVP：对话整体 / ReAct 决策 / 自动选简历。统一 conversation.* 前缀，
+# 便于观测页按前缀聚合；观测页未登记的新端点会显示原始字符串，不影响既有枚举。
+ENDPOINT_CONVERSATION = "conversation"
+ENDPOINT_CONVERSATION_REACT = "conversation.react"
+ENDPOINT_CONVERSATION_RESUME_SELECT = "conversation.resume_select"
 
 
 class LlmUsage(Base):

@@ -91,6 +91,9 @@ async def init_db() -> None:
         growth_event,
         trace,
         span,
+        user_preference,
+        conversation_message,
+        user_memory,
     )
 
     # 数据库 schema 由 Alembic 迁移统一管理，启动时确保已升级到最新版本。

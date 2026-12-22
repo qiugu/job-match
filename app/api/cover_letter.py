@@ -35,6 +35,8 @@ from app.schemas.agent import CoverLetterRequest, CoverLetterResult
 from app.services.agent import run_cover_letter
 from app.services.jd_images import JDImageError, resolve_jd_text
 from app.services.job import attach_or_create_job, promote_for_action
+from app.services.memories import list_memories
+from app.services.preferences import get_preferences
 from app.services.quota import consume_credits, refund_credits
 from app.services.trace_observability import finish_trace, record_span, start_trace, trace_context
 from app.services.usage import track_llm
@@ -93,7 +95,12 @@ def _ensure_owner(c: CoverLetter | None, user: User) -> CoverLetter:
 
 
 async def _generate_text(
-    user: User, jd_text: str, resume_text: str, scene: str
+    user: User,
+    jd_text: str,
+    resume_text: str,
+    scene: str,
+    *,
+    db: AsyncSession,
 ) -> str:
     """预扣积分后调用 LLM 生成话术；失败归还积分并转 503。
 
@@ -106,6 +113,12 @@ async def _generate_text(
             status_code=400,
             detail=f"场景不合法，仅支持：{'/'.join(COVER_LETTER_SCENES)}",
         )
+
+    # 与对话页口径一致：旧表单入口同样遵守固定偏好与长期记忆，
+    # 避免「对话里生效、表单页不生效」的行为差异。
+    # 必须在扣积分之前读取：读取失败不应造成「已扣费却未进入退还保护块」。
+    preferences = await get_preferences(db, user.id)
+    memories = await list_memories(db, user.id)
 
     reserved = False
     if not user.unlimited_credits:
@@ -126,7 +139,11 @@ async def _generate_text(
         with trace_context(trace_id):
             async with track_llm(ENDPOINT_COVER_LETTER, user_id=user.id):
                 result = await run_cover_letter(
-                    jd_text=jd_text, resume_text=resume_text, scene=scene
+                    jd_text=jd_text,
+                    resume_text=resume_text,
+                    scene=scene,
+                    preferences=preferences,
+                    memories=memories,
                 )
         await record_span(
             trace_id,
@@ -151,7 +168,9 @@ async def _generate_text(
         raise
 
 
-@router.post("", summary="生成话术（JD 话术匹配）")
+# 2.0 strangler：前端仅暴露对话式入口，本 POST 生成路由保留一个迭代作为
+# 回滚通道；下一迭代按产品级验收数据决定是否移除（规划 §4.2 / §7.1）。
+@router.post("", summary="生成话术（JD 话术匹配）", deprecated=True)
 async def create_cover_letter(
     req: CoverLetterRequest,
     db: AsyncSession = Depends(get_db),
@@ -174,7 +193,7 @@ async def create_cover_letter(
         if dr is None or dr.user_id != user.id:
             raise HTTPException(status_code=404, detail="关联的衍生简历不存在")
 
-    content = await _generate_text(user, jd_text, req.resume_text, req.scene)
+    content = await _generate_text(user, jd_text, req.resume_text, req.scene, db=db)
     user_id = user.id
     should_refund = not user.unlimited_credits
     result_committed = False
@@ -278,7 +297,7 @@ async def regenerate_cover_letter(
     _ensure_owner(cover, user)
     # 重生成用原快照的 resume_text / jd_text，scene 可被本次请求覆盖
     scene = payload.scene or cover.scene
-    content = await _generate_text(user, cover.jd_text, cover.resume_text, scene)
+    content = await _generate_text(user, cover.jd_text, cover.resume_text, scene, db=db)
     cover.content = content
     cover.scene = scene
     cover.model = settings.llm_model

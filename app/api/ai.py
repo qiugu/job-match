@@ -61,6 +61,11 @@ class TranslateRequest(BaseModel):
 # 单次请求的字段文本总长度上限（防滥用；256KB 足够覆盖超长简历 + markdown 正文）
 TRANSLATE_MAX_TOTAL_CHARS = 256 * 1024
 
+# 通用 `except Exception` 兜底分支的固定文案：这类异常的文本可能含 SDK 报错、
+# 文件路径、内网地址等内部细节，只写入日志（logger.exception），不下发前端。
+# 服务层主动抛出的 RuntimeError / ValueError 是固定的用户文案，仍可原样回传。
+INTERNAL_ERROR_MESSAGE = "AI 服务暂时不可用，请稍后重试"
+
 
 @router.post("/polish")
 async def polish(req: PolishRequest, user: User = Depends(get_current_user)):
@@ -95,7 +100,7 @@ async def polish(req: PolishRequest, user: User = Depends(get_current_user)):
         except Exception as e:  # noqa: BLE001
             await finish_trace(trace_id, status="error", error=e)
             logger.exception("润色流式调用失败: %s", e)
-            yield f"[错误] {e}"
+            yield f"[错误] {INTERNAL_ERROR_MESSAGE}"
 
     return StreamingResponse(event_stream(), media_type="text/plain; charset=utf-8")
 
@@ -128,7 +133,7 @@ async def grammar(req: GrammarRequest, user: User = Depends(get_current_user)):
     except Exception as e:  # noqa: BLE001
         await finish_trace(trace_id, status="error", error=e)
         logger.exception("语法检查调用失败: %s", e)
-        return {"error": {"message": str(e)}}
+        return {"error": {"message": INTERNAL_ERROR_MESSAGE}}
     return {"choices": [{"message": {"content": text}}]}
 
 
@@ -162,7 +167,7 @@ async def resume_import(
     except Exception as e:  # noqa: BLE001
         await finish_trace(trace_id, status="error", error=e)
         logger.exception("简历导入调用失败: %s", e)
-        return {"error": f"AI 解析失败：{e}"}
+        return {"error": f"AI 解析失败：{INTERNAL_ERROR_MESSAGE}"}
     return {"resume": parsed}
 
 
@@ -227,7 +232,7 @@ async def translate(req: TranslateRequest, user: User = Depends(get_current_user
     except Exception as e:  # noqa: BLE001
         await finish_trace(trace_id, status="error", error=e)
         logger.exception("简历翻译调用失败: %s", e)
-        return {"error": {"message": str(e)}}
+        return {"error": {"message": INTERNAL_ERROR_MESSAGE}}
     return {"fields": translated}
 
 

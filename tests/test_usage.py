@@ -279,7 +279,7 @@ async def test_match_route_records_usage(client, session, monkeypatch):
     token = await _login(client, session, "usage2", "USG2")
     await _reset_usage(session)
 
-    async def _fake_run_match(master_text, jd_text):  # noqa: ARG001
+    async def _fake_run_match(master_text, jd_text, **_kwargs):  # noqa: ARG001
         return ["kw"], "# 优化后简历", None
 
     monkeypatch.setattr("app.api.match.run_match", _fake_run_match)
@@ -300,7 +300,7 @@ async def test_cover_letter_route_records_usage(client, session, monkeypatch):
     token = await _login(client, session, "usage3", "USG3")
     await _reset_usage(session)
 
-    async def _fake_run_cover_letter(jd_text, resume_text, scene):  # noqa: ARG001
+    async def _fake_run_cover_letter(jd_text, resume_text, scene, **_kwargs):  # noqa: ARG001
         return "尊敬的招聘经理：..."
 
     monkeypatch.setattr("app.api.cover_letter.run_cover_letter", _fake_run_cover_letter)

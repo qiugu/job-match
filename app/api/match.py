@@ -26,6 +26,7 @@ from app.services.agent import run_match
 from app.services.jd_images import JDImageError, resolve_jd_text
 from app.services.job import attach_or_create_job, promote_for_action
 from app.services.match_metrics import match_request
+from app.services.memories import list_memories, render_memory_guidance
 from app.services.match_stats import compute_match_observability, get_match_run_detail
 from app.services.quota import consume_credits, refund_credits
 from app.services.trace_observability import (
@@ -117,7 +118,9 @@ class MatchRequest(BaseModel):
     jdImages: list[str] = Field(default_factory=list)
 
 
-@router.post("", summary="创建匹配简历（触发 Agent 优化）")
+# 2.0 strangler：前端仅暴露对话式入口，本 POST 生成路由保留一个迭代作为
+# 回滚通道；下一迭代按产品级验收数据决定是否移除（规划 §4.2 / §7.1）。
+@router.post("", summary="创建匹配简历（触发 Agent 优化）", deprecated=True)
 async def create_match(
     req: MatchRequest,
     db: AsyncSession = Depends(get_db),
@@ -165,10 +168,15 @@ async def create_match(
     else:
         jd_text = req.jdText
 
+    # 与对话页口径一致：旧表单入口同样遵守长期记忆（用户未要求时为空串，
+    # 提示词与旧版完全一致）。必须在扣积分之前读取：读取失败不应扣费。
+    user_id = user.id
+    memories = await list_memories(db, user_id)
+    guidance = render_memory_guidance(memories)
+
     # 匹配会消耗积分：调用前原子预扣，失败则归还。
     # 管理员与无限制账号（credits < 0）不参与扣减。
     reserved = False
-    user_id = user.id
     if not user.unlimited_credits:
         if not await consume_credits(user_id, settings.resume_match_cost):
             raise HTTPException(
@@ -195,6 +203,7 @@ async def create_match(
                     keywords, resume_md, analysis = await run_match(
                         master_text=req.resumeText,
                         jd_text=jd_text,
+                        guidance=guidance,
                     )
 
         did = uuid.uuid4().hex

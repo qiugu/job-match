@@ -421,6 +421,39 @@ export interface JobDetectResult {
   job_id: string | null;
 }
 
+/** 会话列表单行（侧栏数据源；与岗位列表区别：只返回有消息的 job） */
+export interface ConversationSummary {
+  job_id: string;
+  title: string;
+  company: string;
+  status: JobStatus;
+  last_message_at: string;
+  last_preview: string;
+  step_count: number;
+  msg_count: number;
+}
+
+export interface ConversationList {
+  items: ConversationSummary[];
+  next_cursor: string | null;
+}
+
+/**
+ * 会话列表：游标分页，按 last_message_at desc。
+ * 新消息会让 offset 列表重排，因此用 (last_message_at, job_id) 复合游标。
+ */
+export async function listConversations(
+  limit = 30,
+  cursor: string | null = null,
+  q?: string
+): Promise<ConversationList> {
+  const qs = [`limit=${limit}`];
+  if (cursor) qs.push(`cursor=${encodeURIComponent(cursor)}`);
+  const term = q?.trim();
+  if (term) qs.push(`q=${encodeURIComponent(term)}`);
+  return request(`/api/conversations?${qs.join("&")}`);
+}
+
 /**
  * 活跃岗位列表（归档 closed 不出现），按最近活跃 desc。
  * includeClosed=true 时额外返回已归档卡（置于列表后，供「重新开启」入口）。
@@ -934,4 +967,189 @@ export async function getAdminObservability(
   const params = observabilityParams(days, tzOffset);
   if (endpoint) params.set("endpoint", endpoint);
   return request(`/api/observability/admin?${params.toString()}`);
+}
+
+// ---------- 2.0 对话式入口（Agent MVP） ----------
+// 契约与 app/schemas/conversation.py 一一对应；旧的表单端点仍保留一个迭代
+// 作为 strangler 回滚通道（见 docs/v2/PLAN_conversation_memory.md §4.2）。
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  intent: string | null;
+  payload: Record<string, unknown> | null;
+  /** complete | interrupted（客户端在 done 前断连时后端落片段） */
+  status: string;
+  created_at: string;
+}
+
+export interface ConversationHistory {
+  job_id: string;
+  messages: ConversationMessage[];
+}
+
+export interface UserPreferences {
+  default_resume_id: string | null;
+  tone: "formal" | "friendly" | "concise";
+  salutation: string;
+  max_length: number | null;
+  updated_at: string | null;
+}
+
+/** PUT 语义：只提交显式字段；null 表示清空该字段。 */
+export interface PreferencesPatch {
+  tone?: string;
+  salutation?: string;
+  max_length?: number | null;
+  default_resume_id?: string | null;
+}
+
+export interface ResumeSelection {
+  resume_id: string | null;
+  title: string;
+  reason: string;
+  fallback: boolean;
+  /** auto | user（纠正） | fallback | none */
+  selected_by: string;
+}
+
+export function getConversation(jobId: string): Promise<ConversationHistory> {
+  return request(`/api/conversations/${encodeURIComponent(jobId)}`);
+}
+
+/** 上下文抽屉数据（与后端 build_context() 同一装配口径的真实内容）。 */
+export interface ConversationContextDetail {
+  job_id: string;
+  job: {
+    id: string;
+    title: string;
+    company: string;
+    status: string;
+    jd_text: string;
+    jd_summary: string;
+    jd_total_chars: number;
+  };
+  resume: {
+    id: string;
+    title: string;
+    selected_by: string;
+    reason: string;
+  } | null;
+  last_artifact: {
+    type: string;
+    id: string;
+    created_at: string;
+  } | null;
+  preferences: {
+    tone: string | null;
+    salutation: string | null;
+    max_length: number | null;
+    default_resume_id: string | null;
+    default_resume_title: string | null;
+  };
+  /** L3 自由文本长期记忆：一句一条，与固定偏好一起注入上下文 */
+  memories: {
+    id: string;
+    content: string;
+    source: string;
+  }[];
+  earlier: {
+    turns: number;
+    actions: Record<string, number>;
+  };
+  history: {
+    role: string;
+    content: string;
+    intent: string | null;
+    message_id: string;
+  }[];
+  window: {
+    turn_limit: number;
+    message_cap: number;
+    turns_in_window: number;
+    messages_in_window: number;
+    messages_total: number;
+  };
+  excluded: {
+    system: number;
+    tool: number;
+    interrupted: number;
+    payload: number;
+    out_of_window: number;
+  };
+  tokens: number;
+}
+
+export function getConversationContext(
+  jobId: string
+): Promise<ConversationContextDetail> {
+  return request(`/api/conversations/${encodeURIComponent(jobId)}/context`);
+}
+
+/** 仅清消息：岗位卡、话术、匹配结果全部保留。 */
+export function deleteConversation(
+  jobId: string
+): Promise<{ job_id: string; deleted_messages: number; assets_preserved: boolean }> {
+  return request(`/api/conversations/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function getPreferences(): Promise<UserPreferences> {
+  return request("/api/preferences");
+}
+
+export function updatePreferences(patch: PreferencesPatch): Promise<UserPreferences> {
+  return request("/api/preferences", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+}
+
+/** 长期记忆条目：一句跨会话仍成立的偏好/背景/硬性要求。 */
+export interface UserMemory {
+  id: string;
+  content: string;
+  /** user = 用户手填；agent = 对话中由工具写入 */
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryList {
+  items: UserMemory[];
+  limit: number;
+  max_chars: number;
+}
+
+export function listMemories(): Promise<MemoryList> {
+  return request("/api/memories");
+}
+
+export function createMemory(content: string): Promise<UserMemory> {
+  return request("/api/memories", {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function updateMemory(id: string, content: string): Promise<UserMemory> {
+  return request(`/api/memories/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function deleteMemory(id: string): Promise<{ id: string; deleted: boolean }> {
+  return request(`/api/memories/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+/** 按 JD 单次比较式选简历（0 积分），供「换一份」入口使用。 */
+export function selectResume(jdText: string): Promise<ResumeSelection> {
+  return request("/api/conversations/resumes/select", {
+    method: "POST",
+    body: JSON.stringify({ jd_text: jdText }),
+  });
 }

@@ -29,6 +29,7 @@
 | 跨岗位匹配历史 | `[ ]` | 只能通过岗位详情或衍生简历列表查看，缺统一历史页/筛选 |
 | 匹配解释增强 | `[~]` | 已有 score、matched/weak/missing、证据和建议；缺 Top3 优先级与行动闭环 |
 | 支付商业化 | `[—]` | 没有活跃付费验证，不进入近期迭代 |
+| 2.0 对话式 Agent MVP | `[~]` | `feat/v2-agent-mvp` 已完成代码与迁移（`s4t6u8w0x2y4`），后端 340 / 前端 299 用例通过；未合并、未部署，待产品级验收。详见 `docs/v2/IMPLEMENTATION_conversation_memory.md` |
 
 验证基线（2026-09-26）：后端 `UV_CACHE_DIR=/tmp/matcher-uv-cache uv run pytest -q` 为 **206 passed**；前端 M0.1 已恢复为 `tsc`、测试和生产构建通过。
 
@@ -167,3 +168,11 @@ M0.3 PDF 验收 ──┘
 | 立即引入 Redis/队列 | 当前缺乏规模和指标证据，先保留适配接口 |
 | 立即接入支付 | 先验证留存、使用和付费意愿，再承担对账/退款责任 |
 | 纯对话式经历库 | 先验证结构化经历卡对匹配质量的增益 |
+
+## 八、2.0 实施回填（2026-11-14）
+
+- 分支 `feat/v2-agent-mvp` 按 [`docs/v2/PLAN_conversation_memory.md`](docs/v2/PLAN_conversation_memory.md) 完成 2.0 Agent MVP：三态记忆、8 个确定性工具、有限 5 步 ReAct、单次比较式选简历、SSE 对话入口与 strangler 回滚开关。
+- 迁移 `s4t6u8w0x2y4` 已在本机执行并验证（`alembic current = heads`、表结构可查、SQL 冒烟通过），迁移前快照 `jobmatch.db.bak.20261113212803`。
+- 验收：后端 `340 passed`、前端 `38 files / 299 passed`、`vite build` exit 0；`tsc --noEmit` 仍有 16 条**既有**类型错误，本次改动相关 0 条。
+- 与规划文档的 6 处差异裁决、代码审查修复清单、已知边界与回滚路径统一登记在 [`docs/v2/IMPLEMENTATION_conversation_memory.md`](docs/v2/IMPLEMENTATION_conversation_memory.md)。
+- 下一步：合并前复核 → 产品级验收数据 → 决定旧 POST 生成路由与表单入口是否在下个迭代移除。本分支未 push、未部署。

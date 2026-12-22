@@ -1,0 +1,1695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>对话式求职助手 — 设计稿 v2（工序台）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+/* ============================================================
+   TOKENS —— 与 docs/DESIGN.md §4–§6 一一对应，未新增取值
+   ============================================================ */
+:root{
+  --paper:#FBF6EA; --paper-2:#F3ECDC; --card:#FFFDF8;
+  --ink:#171310; --ink-2:#4B423A; --ink-3:#75695C;
+  --line:#E2D9C6; --line-strong:#9C8B71;
+  --cobalt:#2B3AFF; --cobalt-deep:#1A26C9;
+  --tangerine:#FF6A1F; --mint:#B9F2CE; --butter:#FFE27A; --blush:#FFD7D3;
+  --green:#1F8A57; --green-text:#146B41; --amber-text:#8A5300; --danger:#B42318;
+  --shadow-color:#171310;
+
+  --font-display:"Bricolage Grotesque","PingFang SC","Noto Sans SC",sans-serif;
+  --font-body:"Instrument Sans","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --font-mono:"DM Mono","SFMono-Regular",ui-monospace,monospace;
+
+  --r-chip:999px; --r-input:10px; --r-card:12px; --r-panel:14px; --r-sticker:4px;
+  --shadow-chip:2px 2px 0 var(--shadow-color);
+  --shadow-card:4px 4px 0 var(--shadow-color);
+  --shadow-hero:8px 8px 0 var(--shadow-color);
+
+  --ease-pop:cubic-bezier(.2,.9,.25,1.15);
+  --ease-out:cubic-bezier(.22,1,.36,1);
+}
+/* 墨版纸：DESIGN.md §4.4。补充三个语义「填充」色的深色取值，
+   否则 #FFD7D3 上压翻白后的 --ink，对比度会掉到 1.2:1。 */
+html.ink{
+  --paper:#14110E; --paper-2:#1C1814; --card:#1F1A15;
+  --ink:#FBF6EA; --ink-2:#C9BFAF; --ink-3:#9A8F80;
+  --line:#2E2822; --line-strong:#5A5148;
+  --cobalt:#7C86FF; --cobalt-deep:#9AA2FF;
+  --tangerine:#FF7A38;
+  --mint:#123B29; --butter:#3A2F10; --blush:#4A1D18;
+  --green:#5FD79B; --green-text:#5FD79B; --amber-text:#E8B44F; --danger:#FF8C82;
+  --shadow-color:#000;
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--paper);color:var(--ink);
+  font-family:var(--font-body);font-size:15px;line-height:1.65;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+h1,h2,h3{font-family:var(--font-display);line-height:1.1;letter-spacing:-.035em}
+h1:lang(zh),h2:lang(zh),h3:lang(zh){letter-spacing:-.02em}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::selection{background:var(--cobalt);color:var(--paper)}
+:focus-visible{outline:3px solid var(--cobalt);outline-offset:2px}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+code{font-family:var(--font-mono);font-size:.92em}
+
+.wrap{max-width:1180px;margin:0 auto;padding:0 32px}
+.eb{
+  font-family:var(--font-mono);font-size:11px;line-height:1.2;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:500;
+}
+.eb-zh{font-family:var(--font-body);font-size:10.5px;font-weight:600;line-height:1.3;letter-spacing:0;color:var(--ink-3)}
+.dotgrid{background-image:radial-gradient(color-mix(in srgb,var(--ink) 5.5%,transparent) 1px,transparent 1px);background-size:22px 22px;background-position:0 0}
+
+/* ============================================================
+   样张外壳（评审用，不属于设计稿本身）
+   ============================================================ */
+.demo-bar{
+  position:sticky;top:0;z-index:60;min-height:56px;display:flex;align-items:center;gap:12px;
+  padding:8px 24px;background:var(--paper);border-bottom:1px solid var(--line-strong);flex-wrap:wrap;
+}
+.demo-bar .tag{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.demo-bar .sep{width:1px;height:20px;background:var(--line-strong)}
+.seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line-strong);border-radius:var(--r-chip);background:var(--paper-2);flex-wrap:wrap}
+.seg button{
+  height:25px;padding:0 9px;border-radius:var(--r-chip);font-size:11.5px;font-weight:500;color:var(--ink-2);
+  transition:background .12s ease,color .12s ease;
+}
+.seg button:hover{background:var(--card)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.spacer{flex:1}
+
+/* ============================================================
+   0 封面
+   ============================================================ */
+.cover{padding:60px 0 36px;border-bottom:1px solid var(--line)}
+.cover h1{font-size:clamp(30px,4vw,44px);font-weight:700;max-width:26ch;text-wrap:balance}
+.cover .lede{margin-top:16px;max-width:62ch;font-size:16px;color:var(--ink-2);text-wrap:pretty}
+.cover .lede b{color:var(--ink);font-weight:600}
+.cover .meta{margin-top:22px;display:flex;flex-wrap:wrap;gap:8px}
+.tagline{
+  display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;
+  border:1px solid var(--line-strong);border-radius:var(--r-chip);
+  font-family:var(--font-mono);font-size:10.5px;letter-spacing:.04em;color:var(--ink-2);
+}
+.tagline i{width:6px;height:6px;border-radius:50%;background:var(--cobalt)}
+
+.principles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;padding:30px 0 8px}
+.pr{border:1px solid var(--line);border-radius:var(--r-card);background:var(--card);padding:16px 16px 14px}
+.pr .n{font-family:var(--font-mono);font-size:10.5px;color:var(--cobalt);letter-spacing:.06em}
+.pr h3{margin-top:8px;font-size:15.5px;font-weight:600;letter-spacing:-.01em}
+.pr p{margin-top:6px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.pr .ref{margin-top:11px;padding-top:9px;border-top:1px solid var(--line);font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);letter-spacing:.02em}
+
+/* ============================================================
+   1 控制台
+   ============================================================ */
+.stage-sec{padding:36px 0 8px}
+.stage-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px;flex-wrap:wrap}
+.stage-head h2{font-size:22px;font-weight:700}
+.stage-head p{font-size:13px;color:var(--ink-3);max-width:70ch}
+
+.console{
+  display:grid;grid-template-columns:224px minmax(0,1fr);
+  height:900px;border:1px solid var(--line-strong);border-radius:var(--r-panel);
+  overflow:hidden;background:var(--paper);
+}
+
+/* ---- 既有侧栏（不改，仅作上下文） ---- */
+.side{background:var(--paper-2);border-right:1px solid var(--line);padding:12px 8px 10px;display:flex;flex-direction:column;min-height:0}
+.brand{display:flex;align-items:center;gap:9px;padding:4px 8px 14px}
+.brand .mark{width:26px;height:26px;border-radius:7px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-family:var(--font-display);font-weight:700;font-size:13px}
+.brand b{font-family:var(--font-display);font-size:14px;font-weight:700;letter-spacing:-.02em}
+.brand span{display:block;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);letter-spacing:.06em}
+/* 新会话：唯一主操作。Calm 档下用 1px 墨边 + 硬偏移，与主按钮同源 */
+.new-sess{display:flex;align-items:center;gap:7px;height:34px;margin:0 2px 8px;padding:0 10px;
+  border:1px solid var(--ink);border-radius:var(--r-chip);background:var(--card);
+  font-size:12.5px;font-weight:600;color:var(--ink);box-shadow:var(--shadow-chip)}
+.new-sess .kbd{margin-left:auto;font-family:var(--font-mono);font-size:8.5px;font-weight:400;color:var(--ink-3)}
+.new-sess:hover{background:var(--cobalt);border-color:var(--cobalt);color:var(--paper)}
+.new-sess:hover .kbd{color:color-mix(in srgb,var(--paper) 70%,transparent)}
+
+.sess-search{display:flex;align-items:center;gap:7px;height:29px;margin:0 2px 9px;padding:0 9px;
+  border:1px solid var(--line-strong);border-radius:var(--r-chip);color:var(--ink-3);font-size:11.5px}
+.sess-search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:8.5px}
+
+/* 列表 / 看板：同一批会话的两种镜头，不占两个菜单项 */
+.view-sw{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:0 2px 4px;padding:2px;
+  background:color-mix(in srgb,var(--ink) 6%,transparent);border-radius:5px}
+.view-sw button{height:23px;border-radius:4px;font-size:11px;color:var(--ink-2);display:grid;place-items:center}
+.view-sw button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 0 color-mix(in srgb,var(--ink) 12%,transparent)}
+
+.sess-scroll{flex:1;min-height:0;overflow:auto;padding-bottom:2px}
+.sess-g{display:flex;align-items:center;gap:6px;padding:9px 8px 3px;
+  font-family:var(--font-mono);font-size:8.5px;letter-spacing:.09em;color:var(--ink-3)}
+.sess-g .c{margin-left:auto;letter-spacing:0}
+.sess{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;
+  padding:6px 7px 6px 16px;border-radius:5px;color:var(--ink-2)}
+.sess:hover{background:color-mix(in srgb,var(--ink) 4.5%,transparent)}
+.sess.on{background:var(--card);box-shadow:inset 3px 0 0 var(--cobalt)}
+.sess .sd{position:absolute;left:7px;top:13px;width:4px;height:4px;border-radius:50%;background:var(--ink-3)}
+.sess .t{font-size:12.2px;line-height:1.3;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sess.on .t{font-weight:600}
+.sess .r{font-family:var(--font-mono);font-size:8.5px;color:var(--ink-3);white-space:nowrap;padding-top:3px}
+.sess .m{grid-column:1/-1;font-size:10px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sess .sd.live{background:var(--cobalt);animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--cobalt) 55%,transparent)}
+  70%{box-shadow:0 0 0 4px color-mix(in srgb,var(--cobalt) 0%,transparent)}
+  100%{box-shadow:0 0 0 0 transparent}}
+
+.sess-more{display:block;width:100%;height:26px;margin-top:3px;padding-left:16px;
+  text-align:left;font-size:10px;color:var(--ink-3)}
+.sess-more:hover{color:var(--cobalt)}
+.side-nav{margin-top:2px;padding-top:7px;border-top:1px solid var(--line)}
+.nav-i{display:flex;align-items:center;gap:9px;height:30px;padding:0 9px;border-radius:5px;
+  font-size:12.2px;color:var(--ink-2)}
+.nav-i svg{flex:none;opacity:.72}
+.nav-i:hover{background:color-mix(in srgb,var(--ink) 4.5%,transparent);color:var(--ink)}
+.side-foot{margin-top:6px;padding:9px 8px 2px;border-top:1px solid var(--line)}
+.side-foot .eb-zh{display:block}
+.side-foot .mono{font-size:11px;color:var(--ink-2)}
+.side-foot .bal{display:flex;align-items:baseline;gap:6px}
+.side-foot .bal b{font-family:var(--font-display);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.side-foot .bal span{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3)}
+
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--paper)}
+.console-top{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 22px;border-bottom:1px solid var(--line)}
+.crumb{font-size:12.5px;color:var(--ink-3)}
+.crumb b{color:var(--ink);font-weight:600}
+.console-top .spacer{flex:1}
+.icon-btn{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;color:var(--ink-2);border:1px solid transparent}
+.icon-btn:hover{background:var(--paper-2);border-color:var(--line-strong)}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--butter);border:1px solid var(--ink);display:grid;place-items:center;font-size:11px;font-weight:600}
+
+/* ---- 页面 ---- */
+.page{flex:1;min-height:0;display:flex;flex-direction:column}
+.page-head{flex:none;padding:16px 28px 11px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.page-head .ttl{display:flex;align-items:baseline;gap:10px}
+.page-head h1{font-size:24px;font-weight:600;letter-spacing:-.02em}
+.page-head .sub{margin-top:4px;font-size:12.5px;color:var(--ink-3)}
+/* 新会话尚未建档：页头切未绑定态，上下文条整条不出现（没有可装配的东西） */
+.page-head [data-h="new"]{display:none}
+[data-state="open"] .ttl[data-h="session"],
+[data-state="open"] .sub[data-h="session"]{display:none}
+[data-state="open"] .ttl[data-h="new"]{display:flex}
+[data-state="open"] .sub[data-h="new"]{display:block}
+[data-state="open"] .ctx{display:none}
+/* 新会话时主按钮即当前位置，会话行不选中 */
+[data-state="open"] .sess.on{background:transparent;box-shadow:none}
+[data-state="open"] .sess.on .t{font-weight:400}
+[data-state="open"] .new-sess{background:var(--cobalt);border-color:var(--cobalt);color:var(--paper)}
+[data-state="open"] .new-sess .kbd{color:color-mix(in srgb,var(--paper) 68%,transparent)}
+/* 计费口径常驻：三类动作的单价，一眼可预判 */
+.cost{
+  display:inline-flex;align-items:center;gap:9px;height:26px;padding:0 10px;
+  border:1px dashed var(--line-strong);border-radius:var(--r-sticker);
+  font-family:var(--font-mono);font-size:10px;color:var(--ink-2);letter-spacing:.02em;white-space:nowrap;
+}
+.cost b{color:var(--ink);font-weight:500}
+.cost .div{font-style:normal;color:var(--line-strong);margin:0 1px}
+
+/* ---- 上下文条：替换原 320px 侧栏 ---- */
+.ctx{flex:none;display:flex;align-items:center;gap:7px;padding:0 28px 11px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.ctx::-webkit-scrollbar{display:none}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:27px;padding:0 9px;
+  border:1px solid var(--line-strong);border-radius:var(--r-chip);
+  background:var(--card);font-size:12px;color:var(--ink);white-space:nowrap;flex:none;
+}
+.chip .k{font-family:var(--font-mono);font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--cobalt)}
+.chip .swap{font-size:11px;color:var(--cobalt);border-bottom:1px solid transparent;margin-left:2px}
+.chip .swap:hover{border-bottom-color:var(--cobalt)}
+.chip.muted{color:var(--ink-2);border-style:dashed}
+.chip.ghost{border-style:dashed;color:var(--ink-2);background:transparent}
+.chip.ghost:hover{background:var(--paper-2)}
+.ctx .right{margin-left:auto;display:flex;align-items:center;gap:2px;flex:none}
+.ctx-btn{height:27px;padding:0 8px;border-radius:6px;font-size:11.5px;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ctx-btn:hover{background:var(--paper-2)}
+.ctx-btn.danger:hover{background:var(--blush);color:var(--ink)}
+
+/* ---- 手稿区 ---- */
+.ms{position:relative;flex:1;min-height:0;overflow:auto;padding:20px 28px 24px;
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent);
+  mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent)}
+.ms[data-scrolled]{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 22px,#000 calc(100% - 22px),transparent);
+  mask-image:linear-gradient(to bottom,transparent,#000 22px,#000 calc(100% - 22px),transparent)}
+.turn{position:relative;display:grid;grid-template-columns:46px minmax(0,1fr);padding-bottom:26px}
+/* 轮次默认隐藏：开场态（无岗位）不应露出任何历史轮 */
+.ms .turn{display:none}
+.console:not([data-state="open"]) .turn.hist{display:grid}
+.turn::before{content:"";position:absolute;left:15px;top:30px;bottom:0;width:1px;background:var(--line)}
+.turn:last-child::before{display:none}
+.no{position:relative;z-index:1;font-family:var(--font-mono);font-size:19px;color:var(--ink-3);line-height:1;padding-top:22px;background:var(--paper);width:31px}
+.body{min-width:0}
+
+/* 票头：编号 + 五格步数尺 + 目标 + 状态 */
+.who{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.who .lab{font-family:var(--font-body);font-size:11px;font-weight:600;letter-spacing:0;color:var(--ink-3)}
+.who .t{font-family:var(--font-mono);font-size:10px;color:var(--ink-3);opacity:.85}
+.who .sep{width:1px;height:9px;background:var(--line-strong)}
+.who .lab2{font-family:var(--font-body);font-size:11px;color:var(--ink-3)}
+/* 五格尺：一格 = 一次 Reason。空格是还没花掉的步数预算。 */
+.tick{display:inline-flex;align-items:center;gap:4px}
+.tick i{width:5px;height:5px;border-radius:50%;border:1px solid var(--line-strong);background:transparent}
+.tick i.on{background:var(--ink);border-color:var(--ink)}
+.tick i.gen{background:var(--cobalt);border-color:var(--cobalt)}
+.tick i.cur{background:var(--tangerine);border-color:var(--tangerine);animation:pulse 1.3s ease-in-out infinite}
+.tick i.full{background:var(--butter);border-color:var(--ink)}
+.tick .n{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);margin-left:2px;letter-spacing:.02em}
+.tag{
+  display:inline-flex;align-items:center;gap:5px;height:19px;padding:0 7px;
+  border:1px solid var(--ink);border-radius:var(--r-chip);
+  font-family:var(--font-body);font-size:10px;font-weight:600;color:var(--ink);background:var(--paper);
+}
+.tag.wait{background:var(--butter)}
+.tag.doing{background:var(--card)}
+.tag.wait .d,.tag.doing .d{width:5px;height:5px;border-radius:50%;background:var(--tangerine)}
+.tag.doing .d{animation:pulse 1.3s ease-in-out infinite}
+.tag.done{background:var(--mint)}
+.tag.cap{background:var(--butter)}
+.tag.cut{background:var(--blush);border-color:var(--danger)}
+.tag.fail{background:var(--blush);border-color:var(--danger)}
+
+/* 需求引文：3px 墨色左规，不做气泡 */
+.brief{position:relative;max-width:62ch;padding-left:15px;font-size:15px;line-height:1.7;color:var(--ink);text-wrap:pretty}
+.brief::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:3px;background:var(--ink);border-radius:2px}
+
+/* ============================================================
+   工序单 —— 这一轮 Agent 到底干了什么（§0.4 铁律 1 的承载）
+   ============================================================ */
+.ps{max-width:66ch;margin-top:13px;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line)}
+.ps-h{display:flex;align-items:baseline;gap:9px;padding:6px 0 5px;flex-wrap:wrap}
+.ps-h .k{font-family:var(--font-body);font-size:10px;font-weight:600;color:var(--ink-3)}
+.ps-h .v{font-family:var(--font-mono);font-size:10px;color:var(--ink-2);letter-spacing:.02em}
+.ps-h .spacer{flex:1}
+.ps-h .cap{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3)}
+.ps-row{display:grid;grid-template-columns:15px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px dashed var(--line);position:relative}
+.ps-row.gen::before{content:"";position:absolute;left:-8px;top:5px;bottom:5px;width:2px;background:var(--tangerine);border-radius:2px}
+.ps-row>.i{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);padding-top:2px}
+.ps-row .th{font-size:12px;line-height:1.5;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ps-row .ac{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:3px;font-family:var(--font-mono);font-size:10px;color:var(--ink);letter-spacing:.01em}
+.ps-row .kind{font-family:var(--font-body);font-size:9.5px;font-weight:600;color:var(--ink-3);display:inline-flex;align-items:center;gap:4px}
+.ps-row .kind::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--line-strong)}
+.ps-row .kind.t::before{background:var(--cobalt);border-radius:1px}
+.ps-row .kind.p::before{background:transparent;border:1px solid var(--ink-3);border-radius:1px;width:4px;height:4px}
+.ps-row .kind.g::before{background:var(--tangerine)}
+.ps-row .ob{color:var(--ink-2)}
+.ps-row .ob b{color:var(--ink);font-weight:500}
+.ps-row .fee{color:var(--ink-3);font-size:9.5px}
+.ps-row .fee.paid{color:var(--tangerine)}
+.ac.sub{position:relative;padding-left:13px;margin-top:2px;font-size:9.5px;color:var(--ink-2)}
+.ac.sub::before{content:"";position:absolute;left:2px;top:-4px;width:7px;height:11px;
+  border-left:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong);border-bottom-left-radius:3px}
+.ac.sub .kind{font-size:9px;color:var(--ink-3)}
+.ac.sub code{color:var(--ink-2)}
+.ps-row .swap{font-size:10.5px;color:var(--cobalt);border-bottom:1px solid transparent;padding:0 2px}
+.ps-row .swap:hover{border-bottom-color:var(--cobalt)}
+.ps-row.run .th{color:var(--ink)}
+.ps-row.run>.i{color:var(--tangerine)}
+.ps-row.run .ob{color:var(--ink)}
+.ps-row.fail .ob{color:var(--danger)}
+.ps-row.fail>.i{color:var(--danger)}
+/* 阶段事件（stage 帧）：覆盖式一行，不堆叠 */
+.stg{display:flex;align-items:center;gap:6px;margin-top:4px;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3)}
+.stg i{width:5px;height:5px;border-radius:50%;background:var(--tangerine);animation:pulse 1.3s ease-in-out infinite;flex:none}
+.ps-end{display:flex;align-items:center;gap:7px;padding:6px 0 7px;border-top:1px solid var(--line);font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);letter-spacing:.02em}
+.ps-end b{color:var(--ink-2);font-weight:500}
+
+/* ============================================================
+   产物：话术稿件 / 匹配结果
+   ============================================================ */
+.doc{max-width:66ch;margin-top:14px;border:1px solid color-mix(in srgb,var(--line-strong) 42%,transparent);border-left:3px solid var(--cobalt);border-radius:0 var(--r-card) var(--r-card) 0;background:var(--card);overflow:hidden}
+.doc-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 13px;background:var(--paper-2);border-bottom:1px solid var(--line);color:var(--ink-3)}
+.doc-k{font-family:var(--font-body);font-size:10.5px;font-weight:600;letter-spacing:0;color:var(--ink-2)}
+.doc-h .r{display:flex;align-items:center;gap:9px;font-family:var(--font-mono);font-size:9.5px;letter-spacing:.02em;white-space:nowrap}
+.doc-h .r .paid{color:var(--tangerine)}
+.doc-b{padding:15px 17px;font-size:15px;line-height:1.8;color:var(--ink);white-space:pre-wrap;text-wrap:pretty}
+.caret{display:inline-block;width:2px;height:1.02em;background:var(--cobalt);vertical-align:-.14em;margin-left:2px;animation:blink 1.05s steps(2,start) infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+@media (prefers-reduced-motion:reduce){
+  .caret,.stg i,.tick i.cur,.tag.doing .d{animation:none;opacity:1}
+  *{transition-duration:.01ms!important}
+}
+
+/* 匹配结果：同一「稿件」语法的第二种产物 */
+.res{max-width:66ch;margin-top:14px;border:1px solid color-mix(in srgb,var(--line-strong) 42%,transparent);border-left:3px solid var(--cobalt);border-radius:0 var(--r-card) var(--r-card) 0;background:var(--card);overflow:hidden}
+.res-top{display:flex;align-items:center;gap:13px;padding:13px 15px;border-bottom:1px solid var(--line);background:var(--paper-2)}
+.score{font-family:var(--font-display);font-size:29px;font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.score small{font-family:var(--font-mono);font-size:10px;font-weight:400;color:var(--ink-3);letter-spacing:0}
+.res-top .lbl{font-size:12px;color:var(--ink-2);line-height:1.45}
+.badge{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r-chip);background:var(--mint);font-family:var(--font-mono);font-size:9.5px;letter-spacing:.03em;color:var(--ink)}
+.badge.wip{background:var(--butter)}
+.res-list{padding:4px 15px 10px}
+.res-row{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.res-row:last-child{border-bottom:0}
+.res-row .mk{flex:none;width:14px;height:14px;margin-top:2px;border-radius:50%;border:1px solid var(--ink);display:grid;place-items:center;font-family:var(--font-mono);font-size:8.5px;color:var(--ink)}
+.res-row.ok .mk{background:var(--mint)}
+.res-row.warn .mk{background:var(--butter)}
+.res-row b{color:var(--ink);font-weight:600}
+
+/* ============================================================
+   确认带 —— 生成是循环终点，接下去必须由人给下一句
+   ============================================================ */
+.hand{max-width:66ch;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hand .lead{font-family:var(--font-body);font-size:10px;font-weight:600;color:var(--ink-3);margin-right:3px}
+.act{position:relative;height:28px;padding:0 9px;border-radius:6px;font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;border:1px solid transparent}
+.act::after{content:"";position:absolute;inset:-8px -3px}
+.ps-row .swap,.chip .swap{position:relative}
+.ps-row .swap::after,.chip .swap::after{content:"";position:absolute;inset:-9px -5px}
+.act:hover{background:var(--paper-2);color:var(--ink)}
+.act.hi{color:var(--cobalt);font-weight:600}
+.act.solid{background:var(--cobalt);color:var(--paper);border-color:var(--ink);box-shadow:var(--shadow-chip);font-weight:600}
+.act.solid:hover{background:var(--cobalt-deep);color:var(--paper)}
+.act .cost-in{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);font-weight:400}
+.act.solid .cost-in{color:color-mix(in srgb,var(--paper) 78%,transparent)}
+.hand .or{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3)}
+
+/* 状态推进（operation-driven）：谁改的状态、从什么到什么 */
+.trans{max-width:66ch;margin-top:11px;display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px dashed var(--line-strong);border-radius:var(--r-sticker);font-family:var(--font-mono);font-size:10px;color:var(--ink-2);background:var(--paper-2);flex-wrap:wrap}
+.trans .k{font-family:var(--font-body);font-size:9.5px;font-weight:600;color:var(--ink-3)}
+.trans b{color:var(--ink);font-weight:500}
+.trans .arrow{color:var(--cobalt)}
+.trans .src{margin-left:auto;color:var(--ink-3);font-size:9.5px}
+
+/* 汇报（无产物的 final）：用引文语法的低配版，避免与稿件混淆 */
+.report{max-width:62ch;margin-top:12px;padding-left:13px;border-left:2px solid var(--line-strong);font-size:14px;line-height:1.75;color:var(--ink-2);text-wrap:pretty}
+.report b{color:var(--ink);font-weight:600}
+
+/* 提示条：上限 / 中断 / 错误 / 域外 */
+.note-bar{max-width:66ch;margin-top:12px;display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border:1px solid var(--line-strong);border-radius:var(--r-input);background:var(--paper-2);font-size:12px;line-height:1.6;color:var(--ink-2)}
+.note-bar .mk{flex:none;width:15px;height:15px;margin-top:1px;border-radius:50%;border:1px solid var(--line-strong);display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;color:var(--ink-2)}
+.note-bar.warn{background:color-mix(in srgb,var(--butter) 42%,var(--card));border-color:var(--ink)}
+.note-bar.warn .mk{background:var(--butter);border-color:var(--ink);color:var(--ink)}
+.note-bar.cut{border-style:dashed}
+.note-bar.err{border-color:var(--danger);background:color-mix(in srgb,var(--blush) 60%,var(--card))}
+.note-bar.err .mk{border-color:var(--danger);color:var(--danger);background:var(--card)}
+.note-bar .hd{font-weight:600;color:var(--ink)}
+.note-bar code{background:var(--paper);padding:1px 4px;border-radius:3px}
+.note-bar .btn-row{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+
+/* ============================================================
+   开场（无岗位）：入口是 composer，不是表单
+   ============================================================ */
+.open{display:none;padding:8px 0 0;max-width:66ch}
+.open .eyebrow{display:flex;align-items:center;gap:9px}
+.open h2{margin-top:12px;font-size:27px;font-weight:700;letter-spacing:-.025em;line-height:1.18}
+.open .lede{margin-top:10px;font-size:14px;line-height:1.75;color:var(--ink-2);max-width:56ch}
+.open .lede b{color:var(--ink);font-weight:600}
+.goals{margin-top:18px;display:flex;flex-direction:column;gap:7px}
+.goal{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--r-input);background:var(--card);text-align:left}
+.goal:hover{border-color:var(--ink);background:var(--paper-2)}
+.goal .t{font-size:13.5px;font-weight:600;color:var(--ink)}
+.goal .d{font-size:12px;color:var(--ink-3);margin-left:auto;text-align:right}
+.goal .mono{font-size:9.5px;color:var(--ink-3)}
+.open-foot{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line-strong);font-family:var(--font-mono);font-size:10px;line-height:1.9;color:var(--ink-3);letter-spacing:.01em}
+.open-foot b{color:var(--ink-2);font-weight:500}
+
+/* ---- composer ---- */
+.composer{flex:none;border-top:1px solid var(--line-strong);background:var(--card);padding:11px 28px 12px 74px}
+.composer-in{display:flex;align-items:flex-end;gap:9px;border:1px solid var(--line-strong);border-radius:var(--r-input);background:var(--paper);padding:8px 9px 8px 12px}
+.composer-in:focus-within{border-color:var(--cobalt);box-shadow:0 0 0 3px rgb(43 58 255/.16)}
+.composer-in .ta{flex:1;min-width:0;font-size:13.5px;line-height:1.6;color:var(--ink-3);min-height:40px;padding-top:3px}
+.composer-in .ph-open{display:none}
+.console[data-state="open"] .ph-open{display:inline}
+.console[data-state="open"] .ph-idle{display:none}
+.composer-bar{display:flex;align-items:center;gap:8px;margin-top:7px;flex-wrap:wrap}
+.composer-bar .hint{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);letter-spacing:.02em}
+.composer-bar .spacer{flex:1}
+.composer-bar .quote{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3)}
+/* ---- 建议短语（M17 / N-29 / N-30）：常驻输入框上方，点击弹确认后直接提交 ---- */
+.suggest-row{display:flex;align-items:center;gap:7px;margin-bottom:8px;flex-wrap:wrap}
+.suggest-row .lbl{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.04em;color:var(--ink-3);margin-right:2px}
+.sug{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 9px;border:1px solid var(--line-strong);border-radius:var(--r-chip);background:var(--card);font-size:11.5px;color:var(--ink);white-space:nowrap}
+.sug .fee{font-family:var(--font-mono);font-size:9px;color:var(--ink-3)}
+.sug .fee.paid{color:var(--tangerine)}
+.sug:hover{border-color:var(--cobalt);color:var(--cobalt)}
+.console[data-state="open"] .sug.need-jd{border-style:dashed;color:var(--ink-3);opacity:.62}
+.sug-demo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.sug-state{border:1px solid var(--line);border-radius:var(--r-card);background:var(--card);padding:12px 14px}
+.sug-state-h{display:flex;align-items:baseline;gap:8px;margin-bottom:9px;font-size:13px}
+.sug-state-h .m{font-family:var(--font-mono);font-size:10px;color:var(--cobalt)}
+.sug-state .suggest-row{margin-bottom:0}
+.kbd{display:inline-block;padding:1px 4px;border:1px solid var(--line-strong);border-radius:3px;font-family:var(--font-mono);font-size:9px;color:var(--ink-2)}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:40px;padding:0 17px;border:1px solid var(--ink);border-radius:var(--r-input);
+  font-size:13.5px;font-weight:600;background:var(--paper);color:var(--ink);
+  transition:background .12s ease,transform .12s var(--ease-pop),box-shadow .12s var(--ease-pop);
+}
+.btn:hover{background:var(--paper-2)}
+.btn.p{background:var(--cobalt);color:var(--paper);box-shadow:var(--shadow-card)}
+.btn.p:hover{background:var(--cobalt-deep);transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--shadow-color)}
+.btn.sm{height:32px;padding:0 12px;font-size:12.5px}
+
+/* 状态显隐：data-v 只挂在 .turn 上，显示时必须是 grid，否则栅格塌成上下堆叠 */
+.console [data-v]{display:none}
+.console[data-state="confirm"] [data-v="confirm"],
+.console[data-state="running"] [data-v="running"],
+.console[data-state="applied"] [data-v="applied"],
+.console[data-state="capped"] [data-v="capped"],
+.console[data-state="interrupted"] [data-v="interrupted"],
+.console[data-state="error"] [data-v="error"],
+.console[data-state="offdomain"] [data-v="offdomain"]{display:grid}
+.console[data-state="open"] .open{display:block}
+.console[data-state="open"] .ctx{display:none}
+.console[data-state="open"] .ms{padding-top:14px}
+.console[data-state="open"] .page-head .eb{display:none}
+.composer .send-stop{display:none}
+.console[data-state="running"] .composer .send-stop{display:inline-flex}
+.console[data-state="running"] .composer .send-idle{display:none}
+.console[data-state="running"] .ctx .chip{opacity:.6;pointer-events:none}
+
+/* ============================================================
+   2 上下文抽屉（机制 §2A.3 / §2C 的可见化）
+   ============================================================ */
+.drawer-sec{padding:52px 0 8px;border-top:1px solid var(--line);margin-top:52px}
+.drawer-wrap{display:flex;gap:32px;align-items:flex-start;padding-top:20px;flex-wrap:wrap}
+.drawer-copy{flex:1;min-width:280px;max-width:44ch}
+.drawer-copy h3{font-size:17px;font-weight:700}
+.drawer-copy p{margin-top:9px;font-size:13.5px;line-height:1.75;color:var(--ink-2)}
+.drawer-copy ul{margin-top:12px;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.drawer-copy li{font-size:12.5px;line-height:1.6;color:var(--ink-2);padding-left:13px;position:relative}
+.drawer-copy li::before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:var(--cobalt)}
+.drawer-copy code{background:var(--paper-2);padding:1px 4px;border-radius:3px;font-size:11px}
+
+.panel{
+  width:392px;flex:none;border:1px solid var(--ink);border-radius:var(--r-card);
+  background:var(--card);box-shadow:var(--shadow-card);overflow:hidden;
+}
+.panel-h{display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line);background:var(--paper-2)}
+.panel-h b{font-size:13px;font-weight:600}
+.panel-h .x{margin-left:auto;color:var(--ink-3);font-size:12px}
+.panel-b{padding:4px 14px 12px;max-height:640px;overflow:auto}
+.grp{padding:10px 0 4px;border-bottom:1px solid var(--line)}
+.grp:last-child{border-bottom:0}
+.grp-h{display:flex;align-items:baseline;gap:7px}
+.grp-h .lb{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.06em;color:var(--cobalt)}
+.grp-h .nm{font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.grp-h .cap{font-family:var(--font-mono);font-size:9px;color:var(--ink-3);margin-left:auto}
+.fld{display:flex;align-items:baseline;gap:8px;padding:5px 0;font-size:12px}
+.fld .k{width:72px;flex:none;color:var(--ink-3);font-size:11.5px}
+.fld .v{color:var(--ink)}
+.fld .v.dim{color:var(--ink-3)}
+.fld .rst{margin-left:auto;font-size:10px;color:var(--cobalt);border-bottom:1px solid transparent}
+.fld .rst:hover{border-bottom-color:var(--cobalt)}
+.fld .unit{font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3)}
+.hist{margin-top:4px;display:flex;flex-direction:column;gap:0}
+.hrow{display:flex;gap:8px;padding:3px 0;font-size:11px;line-height:1.5;color:var(--ink-2);border-bottom:1px dotted var(--line)}
+.hrow .r{flex:none;width:30px;font-family:var(--font-mono);font-size:9px;color:var(--ink-3);padding-top:1px}
+.hrow .c{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hrow.out{color:var(--ink-3);opacity:.7}
+.hrow .badge-out{font-family:var(--font-mono);font-size:8.5px;border:1px solid var(--line-strong);border-radius:3px;padding:0 3px;margin-left:4px}
+.panel-f{padding:9px 14px;border-top:1px solid var(--line);background:var(--paper-2);font-family:var(--font-mono);font-size:9.5px;line-height:1.7;color:var(--ink-3)}
+
+/* ============================================================
+   3 移动端
+   ============================================================ */
+/* ============================================================
+   看板：同一批会话的第二种镜头
+   ============================================================ */
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:2px 0 6px;align-items:start}
+.bd-col{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-card);padding:10px 9px 6px}
+.bd-h{display:flex;align-items:center;gap:6px;padding:0 2px 9px;font-size:11.5px;font-weight:600;color:var(--ink)}
+.bd-h .dot{width:5px;height:5px;border-radius:50%}
+.bd-h .c{margin-left:auto;font-family:var(--font-mono);font-size:9px;font-weight:400;color:var(--ink-3)}
+.bd-c{background:var(--card);border:1px solid var(--line-strong);border-radius:6px;
+  padding:9px 10px 8px;margin-bottom:7px}
+.bd-c.on{box-shadow:inset 3px 0 0 var(--cobalt)}
+.bd-t{font-size:12.5px;font-weight:600;color:var(--ink);line-height:1.32}
+.bd-co{font-family:var(--font-mono);font-size:8.5px;color:var(--ink-3);margin-top:3px;letter-spacing:.02em}
+.bd-m{font-size:10.8px;color:var(--ink-2);margin-top:6px;line-height:1.45}
+.bd-f{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  margin-top:8px;padding-top:7px;border-top:1px solid var(--line)}
+.bd-f .mono{font-family:var(--font-mono);font-size:8.5px;color:var(--ink-3)}
+.bd-go{font-size:10.5px;font-weight:600;color:var(--cobalt)}
+
+.mob-sec{padding:52px 0 8px;border-top:1px solid var(--line);margin-top:52px}
+.phones{display:flex;gap:24px;flex-wrap:wrap;padding-top:20px}
+.phone{
+  width:340px;height:700px;border:1px solid var(--line-strong);border-radius:24px;overflow:hidden;
+  background:var(--paper);display:flex;flex-direction:column;box-shadow:var(--shadow-card);
+}
+.p-top{flex:none;height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line)}
+.p-top b{font-size:13px;font-weight:600}
+.p-top .back{color:var(--ink-2)}
+.p-top .p-sub{font-family:var(--font-mono);font-size:9px;color:var(--ink-3)}
+.p-ctx{flex:none;display:flex;gap:6px;padding:7px 12px;border-bottom:1px solid var(--line);overflow:hidden}
+.p-ctx .chip{height:23px;font-size:10.5px;padding:0 7px}
+.p-ctx .chip .k{display:none}
+.p-ms{flex:1;min-height:0;overflow:auto;padding:13px 13px 8px}
+.p-ms .turn{grid-template-columns:1fr;padding-bottom:20px}
+.p-ms .turn::before{display:none}
+.p-ms .no{display:flex;align-items:center;gap:7px;width:auto;background:none;font-size:11px;margin-bottom:5px}
+.p-ms .no .tick i{width:4px;height:4px}
+.p-ms .no small{font-size:9px}
+.p-ms .brief{font-size:13px;padding-left:11px}
+.p-ms .brief::before{width:2px}
+.p-ms .ps{margin-top:9px}
+.p-ms .ps-row{padding:6px 0;grid-template-columns:13px minmax(0,1fr);gap:6px}
+.p-ms .ps-row .th{font-size:11px}
+.p-ms .ps-row .ac{font-size:9px;gap:5px}
+.p-ms .ac.sub{padding-left:11px;font-size:8.5px;gap:4px}
+.p-ms .ps-h{font-size:9px;gap:6px}
+.p-ms .doc-b{font-size:13px;padding:11px 12px}
+.p-ms .doc-h{font-size:9px;padding:5px 9px}
+.p-ms .res-top{padding:10px;gap:9px}
+.p-ms .score{font-size:23px}
+.p-ms .res-row{font-size:11.5px;padding:5px 0}
+.p-ms .hand{gap:4px;padding-top:7px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.p-ms .hand::-webkit-scrollbar{display:none}
+.p-ms .hand .or{display:none}
+.p-ms .hand .act{height:26px;font-size:11px;padding:0 7px}
+.p-ms .hand .or{display:none}
+.p-composer{flex:none;border-top:1px solid var(--line-strong);background:var(--card);padding:9px 12px 11px}
+.p-input{display:flex;align-items:center;gap:8px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper);padding:8px 8px 8px 11px}
+.p-input>span:first-child{flex:1;font-size:12px;color:var(--ink-3)}
+.p-send{width:30px;height:30px;border-radius:7px;background:var(--cobalt);color:var(--paper);display:grid;place-items:center;border:1px solid var(--ink);box-shadow:var(--shadow-chip);flex:none}
+.p-tabbar{flex:none;height:52px;display:flex;align-items:center;justify-content:space-around;border-top:1px solid var(--line);background:var(--card)}
+.p-tabbar span{font-size:9.5px;color:var(--ink-3)}
+.p-tabbar span.on{color:var(--cobalt);font-weight:600}
+.p-open{flex:1;padding:14px 13px;overflow:auto;background-image:radial-gradient(color-mix(in srgb,var(--ink) 5.5%,transparent) 1px,transparent 1px);background-size:22px 22px}
+.p-open h3{font-size:20px;font-weight:700;letter-spacing:-.02em;margin-top:8px;line-height:1.2}
+.p-open p{font-size:11.5px;color:var(--ink-2);margin-top:8px;line-height:1.6}
+.p-goals{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.p-goal{padding:8px 9px;border:1px solid var(--line-strong);border-radius:9px;background:var(--card);font-size:11.5px;font-weight:600}
+.p-goal span{display:block;font-weight:400;font-size:10px;color:var(--ink-3);margin-top:2px}
+.p-open .p-foot{margin-top:12px;padding-top:9px;border-top:1px dashed var(--line-strong);font-family:var(--font-mono);font-size:9px;color:var(--ink-3);line-height:1.8}
+
+/* ============================================================
+   4 机制表 / 帧表 / 差异表
+   ============================================================ */
+.doc-sec{padding:52px 0 8px;border-top:1px solid var(--line);margin-top:52px}
+.doc-sec h2{font-size:22px;font-weight:700}
+.doc-sec .lede{margin-top:8px;font-size:13.5px;color:var(--ink-2);max-width:74ch;line-height:1.7}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:12px;table-layout:fixed}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.55;overflow-wrap:anywhere}
+th{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--line-strong)}
+td b{font-weight:600}
+td code{font-family:var(--font-mono);font-size:10.5px;background:var(--paper-2);padding:1px 4px;border-radius:3px;color:var(--ink)}
+td .m{font-family:var(--font-mono);font-size:10.5px;color:var(--cobalt)}
+.pill{display:inline-block;padding:1px 6px;border-radius:var(--r-chip);border:1px solid var(--line-strong);font-family:var(--font-mono);font-size:9px;letter-spacing:.02em;color:var(--ink-2);white-space:nowrap}
+.pill.no{background:var(--blush);border-color:var(--danger);color:var(--ink)}
+.pill.yes{background:var(--mint)}
+.pill.now{background:var(--butter)}
+footer{padding:52px 0 60px;color:var(--ink-3);font-size:12px;line-height:1.8}
+
+@media (max-width:900px){
+  .principles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sug-demo{grid-template-columns:1fr}
+  .console{grid-template-columns:1fr;height:auto}
+  .side{display:none}
+  .ms{max-height:760px}
+  .composer{padding-left:24px}
+  .panel{width:100%}
+}
+</style>
+</head>
+<body>
+
+<!-- ================= 样张工具条 ================= -->
+<div class="demo-bar">
+  <span class="tag">Design Draft · v2</span>
+  <span class="sep"></span>
+  <div class="seg" role="group" aria-label="状态切换">
+    <button data-set-state="open">开场</button>
+    <button data-set-state="running">执行中</button>
+    <button data-set-state="confirm" aria-pressed="true">待确认</button>
+    <button data-set-state="applied">已推进</button>
+    <button data-set-state="capped">达上限</button>
+    <button data-set-state="interrupted">中断</button>
+    <button data-set-state="error">失败</button>
+    <button data-set-state="offdomain">域外</button>
+  </div>
+  <span class="spacer"></span>
+  <div class="seg" role="group" aria-label="主题切换">
+    <button data-set-theme="paper" aria-pressed="true">纸</button>
+    <button data-set-theme="ink">墨</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <!-- ================= 封面 ================= -->
+  <section class="cover">
+    <span class="eb">Resume Agent · conversation surface · v2</span>
+    <h1 style="margin-top:14px">五步之内把活干完，<br />每一步都摊在你眼前。</h1>
+    <p class="lede">
+      2.0 的对话不是聊天，是一次<b>有限步的作业</b>：最多 5 步推理，工具只读取事实、不花积分，
+      生成是这一轮的<b>终点</b>（1 或 5 积分），产出后停下等你确认。
+      这一版设计稿的全部结构，都是为了把这套机制摆在台面上——而不是把它藏在「执行轨迹 (12)」里。
+    </p>
+    <div class="meta">
+      <span class="tagline"><i></i>一屏只说一件事：这一轮干了什么</span>
+      <span class="tagline">5 格步数尺 = max_steps 的可视化</span>
+      <span class="tagline">侧栏 = 会话列表，岗位退为会话属性</span>
+    </div>
+  </section>
+
+  <section class="principles">
+    <div class="pr">
+      <div class="n">00 / 对象</div>
+      <h3>会话是唯一对象</h3>
+      <p>一会话 = 一岗位。菜单只列会话，岗位以状态点+分组出现，不再单独占一项。</p>
+      <div class="ref">PLAN §4.2 · 一会话只服务一个岗位</div>
+    </div>
+    <div class="pr">
+      <div class="n">01 / 机制</div>
+      <h3>五格步数尺</h3>
+      <p>每轮票头固定 5 个格子，一格 = 一次 Reason。空格是还没花掉的预算，填满就是上限。</p>
+      <div class="ref">PLAN §3.1 max_steps=5</div>
+    </div>
+    <div class="pr">
+      <div class="n">02 / 证据</div>
+      <h3>工序单</h3>
+      <p>一步一行：想了什么、调了什么、拿到什么、算不算钱。工具蓝、解析空心、生成橘，三色即三分法。</p>
+      <div class="ref">§0.4 铁律 1 · §2B.1 工具≠生成</div>
+    </div>
+    <div class="pr">
+      <div class="n">03 / 分寸</div>
+      <h3>生成即终点</h3>
+      <p>生成动作跑完，循环必然结束。所以产物下面必须有「确认带」，接住用户的下一句。</p>
+      <div class="ref">§3.2 注 · §0.4 铁律 2</div>
+    </div>
+    <div class="pr">
+      <div class="n">04 / 记忆</div>
+      <h3>上下文抽屉</h3>
+      <p>L3 偏好 / L2 任务快照 / L1 最近 6 轮，装配了什么就能查什么，含被剔除项。</p>
+      <div class="ref">§2A.3 · §2C 三态记忆</div>
+    </div>
+  </section>
+
+  <!-- ================= 控制台 ================= -->
+  <section class="stage-sec" id="stage">
+    <div class="stage-head">
+      <h2>桌面 · 1280 以上</h2>
+      <p>侧栏改了：主轴从功能页换成会话列表（岗位退为会话属性）。主区四层：标题行 / 上下文条 / 手稿 / composer。每一轮 = 票头 + 引文 + 工序单 + 产物 + 确认带。</p>
+    </div>
+
+    <div class="console" data-state="confirm">
+
+      <!-- 侧栏：主对象是会话；岗位只是会话的属性，不单独占菜单 -->
+      <aside class="side">
+        <div class="brand">
+          <span class="mark">J</span>
+          <div><b>JDMatch</b><span>RESUME AGENT</span></div>
+        </div>
+
+        <button class="new-sess">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+          新会话
+          <span class="kbd">Cmd N</span>
+        </button>
+
+        <div class="sess-search">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+          搜索会话
+          <span class="kbd">Cmd K</span>
+        </div>
+
+        <div class="view-sw" role="group" aria-label="视图">
+          <button class="on" aria-pressed="true">列表</button>
+          <button aria-pressed="false">看板</button>
+        </div>
+
+        <div class="sess-scroll">
+          <div class="sess-g">今天</div>
+
+          <a class="sess on" href="#" aria-current="page">
+            <span class="sd" style="background:var(--butter)"></span>
+            <span class="t">高级前端工程师 · 有赞</span>
+            <span class="r">14:20</span>
+            <span class="m">话术已产出 · 等你确认 · 2 步</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd" style="background:var(--cobalt)"></span>
+            <span class="t">数据平台后端 · 快手</span>
+            <span class="r">11:02</span>
+            <span class="m">简历已定制 · 待投递 · 3 步</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd live"></span>
+            <span class="t">前端架构师 · 字节</span>
+            <span class="r">刚刚</span>
+            <span class="m">正在生成 · 2/5 步</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd" style="background:var(--mint)"></span>
+            <span class="t">Web 前端 · 某创业公司</span>
+            <span class="r">09:31</span>
+            <span class="m">已投递 · 等回音 · 1 步</span>
+          </a>
+
+          <div class="sess-g">更早</div>
+
+          <a class="sess" href="#">
+            <span class="sd" style="background:var(--mint)"></span>
+            <span class="t">资深前端 · 小红书</span>
+            <span class="r">昨天</span>
+            <span class="m">已投递 · 3 天未回 · 2 步</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd"></span>
+            <span class="t">全栈工程师 · SHEIN</span>
+            <span class="r">昨天</span>
+            <span class="m">对话已清空 · 岗位保留</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd" style="background:var(--mint)"></span>
+            <span class="t">前端负责人 · 得物</span>
+            <span class="r">11-19</span>
+            <span class="m">已投递 · 已归档 11-21 · 4 步</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd" style="background:var(--mint)"></span>
+            <span class="t">H5 工程师 · 微店</span>
+            <span class="r">11-18</span>
+            <span class="m">已投递 · 等回音 · 1 步</span>
+          </a>
+
+          <a class="sess" href="#">
+            <span class="sd" style="background:var(--mint)"></span>
+            <span class="t">React 工程师 · 网易</span>
+            <span class="r">11-15</span>
+            <span class="m">已投递 · 等回音 · 2 步</span>
+          </a>
+
+          <button class="sess-more">显示更早的 10 条</button>
+        </div>
+
+        <div class="side-nav">
+          <a class="nav-i" href="#">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+            投递分析
+          </a>
+          <a class="nav-i" href="#">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h4"/></svg>
+            我的简历
+          </a>
+          <a class="nav-i" href="#">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-4l-.4 2.1a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L6.1 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.1h4l.4-2.1a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5c.1-.3.1-.7.1-1z"/></svg>
+            设置
+          </a>
+        </div>
+
+        <div class="side-foot">
+          <span class="eb-zh">积分余额</span>
+          <div class="bal"><b data-balance>42</b><span>点</span></div>
+        </div>
+      </aside>
+
+      <div class="main">
+        <div class="console-top">
+          <span class="crumb">控制台 / <b>会话</b></span>
+          <span class="spacer"></span>
+          <button class="icon-btn" aria-label="主题">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>
+          </button>
+          <span class="avatar">秋</span>
+        </div>
+
+        <div class="page">
+          <div class="page-head">
+            <div>
+              <div class="ttl" data-h="session"><h1>高级前端工程师</h1><span class="eb">WORK ORDER · 03</span></div>
+              <p class="sub" data-h="session">有赞 · 待回复 · 6 轮对话 · 建于 13:04</p>
+              <div class="ttl" data-h="new"><h1>新会话</h1><span class="eb">NO JOB BOUND</span></div>
+              <p class="sub" data-h="new">还没有岗位 · 第一条消息会先建档（create_job · 0 积分 · 不占步数）</p>
+            </div>
+            <span class="cost"><span>◆ 工具 <b>0</b></span><i class="div">·</i><span>◇ 解析 <b>0</b></span><i class="div">·</i><span>● 生成 <b>1</b>–<b>5</b></span></span>
+          </div>
+
+          <!-- 上下文条 -->
+          <div class="ctx">
+            <span class="chip"><span class="k">简历</span>前端-2026 <span class="swap">换</span></span>
+            <span class="chip muted"><span class="k">偏好</span>正式 · 您好 · 180 字</span>
+            <span class="chip ghost" title="打开上下文抽屉：本轮到底装配了什么"><span class="k">上下文</span>6 轮 · 2.4K tok</span>
+            <span class="right">
+              <button class="ctx-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M3 8v13h11"/></svg>
+                JD
+              </button>
+              <button class="ctx-btn danger">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></svg>
+                清空对话
+              </button>
+            </span>
+          </div>
+
+          <!-- ===== 手稿区 ===== -->
+          <div class="ms">
+
+            <!-- 开场：无岗位。入口是 composer，建档是 Agent 的第一步工具 -->
+            <div class="open">
+              <div class="eyebrow"><span class="eb">New session</span><span class="eb-zh">还没有绑定岗位</span></div>
+              <h2>这个岗位，<br />你想先拿哪一样？</h2>
+              <p class="lede">
+                把 JD 贴进下面那个输入框，也算一句话——我会先<b>建档</b>（工具，0 积分），再自己挑简历、跑你要的那一步。
+                每一步你都能看见，随时可以喊停、换简历、改口气。
+              </p>
+              <div class="goals">
+                <button class="goal"><span class="t">帮我投这个岗位</span><span class="d">匹配 + 开场话术，分两轮做完</span></button>
+                <button class="goal"><span class="t">先看匹配度，再决定投不投</span><span class="d">只跑匹配 · 5 积分</span></button>
+                <button class="goal"><span class="t">只要有份能用的开场话术</span><span class="d">只生成话术 · 1 积分</span></button>
+              </div>
+              <div class="open-foot">
+                开场先建档：<b>create_job</b> · 0 积分 · <b>不占步数</b>——一会话只服务一个岗位，这一步不交给模型决定。<br />
+                之后调哪几个工具由它自己定，<b>最多 5 步</b>；生成动作跑完就停，等你确认。
+              </div>
+            </div>
+
+            <!-- 第 1 轮（历史）：话术 · 1 步（解析是生成步的子动作） -->
+            <article class="turn hist">
+              <div class="no">01</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="gen"></i><i></i><i></i><i></i><i></i><span class="n">1/5</span></span>
+                  <span class="sep"></span><span class="t">13:04</span><span class="sep"></span>
+                  <span class="lab2">目标 · 写开场话术</span>
+                  <span class="tag done">已产出</span>
+                </div>
+                <p class="brief">帮我给这个岗位写一段开场话术，正式一点，别太长。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">1 步</span><span class="spacer"></span><span class="cap">工具 0 · 生成 −1</span></div>
+                  <div class="ps-row gen">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">要的是开场白，正式、别太长；先挑一份最贴这个 JD 的简历。</p>
+                      <div class="ac sub"><span class="kind p">参数解析</span><code>select_resume</code><span class="ob">→《前端-2026》</span><button class="swap">换一份</button></div>
+                      <div class="ac"><span class="kind g">生成</span><code>cover_letter</code><span class="ob">· greeting → 168 字</span><span class="fee paid">−1 积分</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-end">终点 · <b>生成动作</b> → 本轮结束</div>
+                </div>
+
+                <div class="doc">
+                  <div class="doc-h">
+                    <span class="doc-k">话术 · 开场白</span>
+                    <span class="r"><span>正式 · 168 字</span><span class="paid">−1 积分</span></span>
+                  </div>
+                  <div class="doc-b">您好，我关注到贵司正在招聘高级前端工程师，想简单介绍一下自己。
+
+我目前有 8 年前端经验，主导过一个日活 80 万的 B 端工作台从 Vue 2 迁移到 React + TypeScript，首屏时间从 3.4s 降到 1.1s。</div>
+                </div>
+
+                <div class="hand">
+                  <span class="lead">下一步</span>
+                  <button class="act hi">复制</button>
+                  <button class="act">更短一点</button>
+                  <button class="act">再正式些</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 2 轮：待确认（默认态）· 2 步 -->
+            <article class="turn" data-v="confirm">
+              <div class="no">02</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i class="gen"></i><i></i><i></i><i></i><span class="n">2/5</span></span>
+                  <span class="sep"></span><span class="t">13:06</span><span class="sep"></span>
+                  <span class="lab2">目标 · 跑匹配</span>
+                  <span class="tag wait">等你确认</span>
+                </div>
+                <p class="brief">那按这个岗位匹配一下我的简历，看差在哪。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">2 步</span><span class="spacer"></span><span class="cap">工具 0 · 生成 −5</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">先看看你手上有几份简历。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>list_resumes()</code><span class="ob">→ 3 份</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row gen">
+                    <span class="i">②</span>
+                    <div>
+                      <p class="th">匹配是这轮要交付的东西，直接跑。</p>
+                      <div class="ac sub"><span class="kind p">参数解析</span><code>select_resume</code><span class="ob">→《前端-2026》· 与 JD 重合 9/11</span><button class="swap">换一份</button></div>
+                      <div class="ac"><span class="kind g">生成</span><code>match</code><span class="ob">→ 78/100 · 9/11 命中</span><span class="fee paid">−5 积分</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-end">终点 · <b>生成动作</b> → 本轮结束，等你确认</div>
+                </div>
+
+                <div class="res">
+                  <div class="res-top">
+                    <span class="score num">78<small>/100</small></span>
+                    <div>
+                      <div class="lbl">经验与要求基本对齐，两处硬缺口</div>
+                      <span class="badge" style="margin-top:5px"><span class="num">9/11</span> 技术栈命中</span>
+                    </div>
+                    <span class="spacer" style="flex:1"></span>
+                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--ink-3)">前端-2026 · −5</span>
+                  </div>
+                  <div class="res-list">
+                    <div class="res-row ok"><span class="mk">✓</span><span>命中 <b>React、TypeScript、性能优化、可视化</b>，与 JD 前四条职责逐句对应。</span></div>
+                    <div class="res-row warn"><span class="mk">!</span><span>缺 <b>Node 服务端经验</b>——JD 要求 BFF 层维护，简历只有前端侧描述。</span></div>
+                    <div class="res-row warn"><span class="mk">!</span><span>JD 写「带 5 人团队」，简历无带人记录；这条会卡在 HR 初筛。</span></div>
+                  </div>
+                </div>
+
+                <div class="hand">
+                  <span class="lead">下一步</span>
+                  <button class="act solid">复制话术</button>
+                  <button class="act">记一笔：已投递</button>
+                  <button class="act">按缺口改写 <span class="cost-in">1 积分</span></button>
+                  <button class="act">存为我的简历</button>
+                  <span class="or">或直接说下一步</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 2 轮：执行中 · 第 2 步正在跑 -->
+            <article class="turn" data-v="running">
+              <div class="no">02</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i class="cur"></i><i></i><i></i><i></i><span class="n">2/5</span></span>
+                  <span class="sep"></span><span class="t">13:06</span><span class="sep"></span>
+                  <span class="lab2">目标 · 跑匹配</span>
+                  <span class="tag doing"><span class="d"></span>第 2 步执行中</span>
+                </div>
+                <p class="brief">那按这个岗位匹配一下我的简历，看差在哪。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">2 步</span><span class="spacer"></span><span class="cap">工具 0 · 生成 −5</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">先看看你手上有几份简历。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>list_resumes()</code><span class="ob">→ 3 份</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row gen run">
+                    <span class="i">②</span>
+                    <div>
+                      <p class="th">匹配是这轮要交付的东西，直接跑。</p>
+                      <div class="ac sub"><span class="kind p">参数解析</span><code>select_resume</code><span class="ob">→《前端-2026》</span><button class="swap">换一份</button></div>
+                      <div class="ac"><span class="kind g">生成</span><code>match</code><span class="ob">执行中 · 已比对 7/11</span><span class="fee paid">−5 积分</span></div>
+                      <div class="stg"><i></i>stage · 正在分析匹配度…</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="res">
+                  <div class="res-top">
+                    <span class="score num">78<small>/100</small></span>
+                    <div>
+                      <div class="lbl">技术栈命中 9/11，缺口集中在服务端与团队管理</div>
+                      <span class="badge wip" style="margin-top:5px"><span class="num">9/11</span> 已比对</span>
+                    </div>
+                    <span class="spacer" style="flex:1"></span>
+                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--ink-3)">结构化输出 · 不流式</span>
+                  </div>
+                  <div class="res-list">
+                    <div class="res-row ok"><span class="mk">✓</span><span>命中 <b>React、TypeScript、性能优化、可视化</b>，与 JD 前四条职责逐句对应。</span></div>
+                    <div class="res-row warn"><span class="mk">!</span><span>缺 <b>Node 服务端经验</b>——JD 要求 BFF 层维护，简历只有前端侧描述。<span class="caret"></span></span></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 3 轮：已推进 · 2 步（工具 + final） -->
+            <article class="turn" data-v="applied">
+              <div class="no">03</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><span class="n">2/5</span></span>
+                  <span class="sep"></span><span class="t">13:21</span><span class="sep"></span>
+                  <span class="lab2">目标 · 记一笔投递</span>
+                  <span class="tag done">已推进</span>
+                </div>
+                <p class="brief">我投了，帮我记一下。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">2 步</span><span class="spacer"></span><span class="cap">工具 0 · 无生成</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">投递是你说的事实，我只记状态，不替你提交。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>mark_job</code><span class="ob">→ applied · ok</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row">
+                    <span class="i">②</span>
+                    <div>
+                      <p class="th">记好了，这轮没有别的要做。</p>
+                      <div class="ac"><span class="kind">收尾</span><code>final</code><span class="ob">→ 无生成，0 积分</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-end">终点 · <b>final</b> → 本轮结束</div>
+                </div>
+
+                <div class="trans">
+                  <span class="k">岗位状态</span>
+                  <b>greeting_sent</b><span class="arrow">→</span><b>applied</b>
+                  <span class="src">job_status_events 已追加</span>
+                </div>
+
+                <p class="report">记好了：这个岗位现在是<b>已投递</b>。要不要接着写一段跟进话术，等 HR 回你的时候用？</p>
+
+                <div class="hand">
+                  <span class="lead">下一步</span>
+                  <button class="act hi">写跟进话术 <span class="cost-in">1 积分</span></button>
+                  <button class="act">导出简历 PDF</button>
+                  <button class="act">归档这个岗位</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 4 轮：达上限 · 5 步全用工具，未产出 -->
+            <article class="turn" data-v="capped">
+              <div class="no">04</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="full"></i><span class="n">5/5</span></span>
+                  <span class="sep"></span><span class="t">13:34</span><span class="sep"></span>
+                  <span class="lab2">目标 · 把所有能准备的都准备一下</span>
+                  <span class="tag cap">达上限</span>
+                </div>
+                <p class="brief">帮我把这个岗位能准备的都准备一下。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">5 步</span><span class="spacer"></span><span class="cap">工具 0 · 未产出 · 0 积分</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">先读一遍岗位卡，看看已经有什么。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>get_job</code><span class="ob">→ JD · 状态 resume_ready</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row">
+                    <span class="i">②</span>
+                    <div>
+                      <p class="th">再确认简历库。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>list_resumes()</code><span class="ob">→ 3 份</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row">
+                    <span class="i">③</span>
+                    <div>
+                      <p class="th">看看这个 JD 是不是已经建过档。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>detect_job</code><span class="ob">→ 命中本岗位</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row">
+                    <span class="i">④</span>
+                    <div>
+                      <p class="th">还剩多少积分，够不够跑匹配。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>get_quota</code><span class="ob">→ 42 点</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row">
+                    <span class="i">⑤</span>
+                    <div>
+                      <p class="th">再看一眼岗位有没有更新过。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>get_job</code><span class="ob">→ 无变化</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-end">已达 <b>5 步上限</b> → 循环强制停止，未产出</div>
+                </div>
+
+                <div class="note-bar warn">
+                  <span class="mk">!</span>
+                  <div>
+                    <span class="hd">目标太大，五步没走完。</span>上面是已经拿到的信息，都还有效；再给一句更具体的目标，我从这里接着做（新一轮，步数重置）。
+                    <div class="btn-row">
+                      <button class="btn sm p">接着做匹配 <span class="cost-in" style="color:inherit;opacity:.75">5 积分</span></button>
+                      <button class="btn sm">换个更具体的目标</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 2 轮：中断 · 生成步中断，片段已落库 -->
+            <article class="turn" data-v="interrupted">
+              <div class="no">02</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i class="gen"></i><i></i><i></i><i></i><span class="n">2/5</span></span>
+                  <span class="sep"></span><span class="t">13:06</span><span class="sep"></span>
+                  <span class="lab2">目标 · 跑匹配</span>
+                  <span class="tag cut">已中断</span>
+                </div>
+                <p class="brief">那按这个岗位匹配一下我的简历，看差在哪。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">2 步</span><span class="spacer"></span><span class="cap">工具 0 · 生成 −5（不退）</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">先看看你手上有几份简历。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>list_resumes()</code><span class="ob">→ 3 份</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row gen fail">
+                    <span class="i">②</span>
+                    <div>
+                      <p class="th">匹配是这轮要交付的东西，直接跑。</p>
+                      <div class="ac sub"><span class="kind p">参数解析</span><code>select_resume</code><span class="ob">→《前端-2026》</span><button class="swap">换一份</button></div>
+                      <div class="ac"><span class="kind g">生成</span><code>match</code><span class="ob">中断 · 已写 168 字片段</span><span class="fee paid">−5 积分</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="doc">
+                  <div class="doc-h">
+                    <span class="doc-k">匹配结果 · 已中断</span>
+                    <span class="r"><span>片段已保存</span></span>
+                  </div>
+                  <div class="doc-b">技术栈命中 9/11。React、TypeScript、性能优化与可视化四条职责逐句对应；缺口集中在服务端与团队管理，JD 要求 BFF 层维护而简历只有前端侧描述，另外「带 5 人团队」这条—</div>
+                </div>
+
+                <div class="note-bar cut">
+                  <span class="mk">↺</span>
+                  <div>
+                    <span class="hd">连接断了。</span>上面这段已经存进这个岗位的对话记录，随时能回看。这一轮已经跑了大半，<b>5 积分不退</b>。
+                    <div class="btn-row">
+                      <button class="btn sm p">重新生成 <span class="cost-in" style="color:inherit;opacity:.75">再扣 5 积分</span></button>
+                      <button class="btn sm">就留着这段</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 2 轮：失败 · 生成步报错，积分已回滚 -->
+            <article class="turn" data-v="error">
+              <div class="no">02</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i class="gen"></i><i></i><i></i><i></i><span class="n">2/5</span></span>
+                  <span class="sep"></span><span class="t">13:06</span><span class="sep"></span>
+                  <span class="lab2">目标 · 跑匹配</span>
+                  <span class="tag fail">失败</span>
+                </div>
+                <p class="brief">那按这个岗位匹配一下我的简历，看差在哪。</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">2 步</span><span class="spacer"></span><span class="cap">工具 0 · 生成已退回</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">先看看你手上有几份简历。</p>
+                      <div class="ac"><span class="kind t">工具</span><code>list_resumes()</code><span class="ob">→ 3 份</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-row gen fail">
+                    <span class="i">②</span>
+                    <div>
+                      <p class="th">匹配是这轮要交付的东西，直接跑。</p>
+                      <div class="ac sub"><span class="kind p">参数解析</span><code>select_resume</code><span class="ob">→《前端-2026》</span><button class="swap">换一份</button></div>
+                      <div class="ac"><span class="kind g">生成</span><code>match</code><span class="ob">失败 · LLM_TIMEOUT</span><span class="fee">已退 5 积分</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-end">终点 · <b>error</b> → 无产出，积分已回滚</div>
+                </div>
+
+                <div class="note-bar err">
+                  <span class="mk">!</span>
+                  <div>
+                    <span class="hd">匹配没有完成。</span>上游模型 40 秒未响应。本次积分已退还，简历和岗位卡都没动。
+                    <div class="btn-row">
+                      <button class="btn sm p">重试这一轮</button>
+                      <button class="btn sm">改句话再说</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- 第 2 轮：域外 · 1 步，decision=final，未调工具 -->
+            <article class="turn" data-v="offdomain">
+              <div class="no">02</div>
+              <div class="body">
+                <div class="who">
+                  <span class="tick"><i class="on"></i><i></i><i></i><i></i><i></i><span class="n">1/5</span></span>
+                  <span class="sep"></span><span class="t">13:06</span><span class="sep"></span>
+                  <span class="lab2">未调工具</span>
+                  <span class="tag">0 积分</span>
+                </div>
+                <p class="brief">你好，你能干什么？</p>
+
+                <div class="ps">
+                  <div class="ps-h"><span class="k">工序</span><span class="v">1 步</span><span class="spacer"></span><span class="cap">工具 0 · 无生成</span></div>
+                  <div class="ps-row">
+                    <span class="i">①</span>
+                    <div>
+                      <p class="th">这句话不需要读简历，也不需要生成，直接回答。</p>
+                      <div class="ac"><span class="kind">收尾</span><code>final</code><span class="ob">→ 未调用工具</span></div>
+                    </div>
+                  </div>
+                  <div class="ps-end">终点 · <b>final</b> → 0 积分</div>
+                </div>
+
+                <p class="report">我是这个岗位的求职助手，只做两件事：<b>看匹配</b>和<b>写话术</b>。别的活我帮不上，但这两件能替你做细。</p>
+
+                <div class="hand">
+                  <span class="lead">试试这样说</span>
+                  <button class="act hi">这个岗位我能投吗</button>
+                  <button class="act">写段开场白</button>
+                  <button class="act">哪里差得最多</button>
+                </div>
+              </div>
+            </article>
+
+          </div>
+
+          <!-- composer -->
+          <div class="composer">
+            <div class="suggest-row">
+              <span class="lbl">试试这样开始</span>
+              <button class="sug need-jd">按这个岗位匹配简历 <span class="fee paid">5 分</span></button>
+              <button class="sug">帮我写一段打招呼的话 <span class="fee paid">1 分</span></button>
+              <button class="sug">我有哪些简历 <span class="fee">0 分</span></button>
+            </div>
+            <div class="composer-in">
+              <div class="ta"><span class="ph-idle">说下一步：换成后端简历 / 再短些 / 我投了…</span><span class="ph-open">把 JD 贴进来，或说你想做什么…</span></div>
+              <button class="btn p sm send-idle" style="height:34px;border-radius:8px">发送</button>
+              <button class="btn sm send-stop" style="height:34px;border-radius:8px;border-color:var(--danger);color:var(--danger)">停止</button>
+            </div>
+            <div class="composer-bar">
+              <span class="hint"><span class="kbd">Cmd</span><span class="kbd">Enter</span> 发送 · <span class="kbd">Shift</span><span class="kbd">Enter</span> 换行</span>
+              <span class="spacer"></span>
+              <span class="quote">工具 0 积分 · 生成会先说明单价</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 上下文抽屉 ================= -->
+  <section class="drawer-sec" id="ctx">
+    <h2 style="font-size:22px;font-weight:700">上下文抽屉 · 装配了什么，就能查什么</h2>
+    <div class="drawer-wrap">
+      <div class="drawer-copy">
+        <h3>把 <code>build_context()</code> 摆出来</h3>
+        <p>
+          上下文不是「把整段历史塞进去」，而是每轮按三层装配：偏好（跨会话）、任务快照（本岗位）、最近 6 轮（本会话）。
+          既然规则这么定，就让它可查——否则「为什么它选了这份简历」「为什么它忘了我刚说的话」都没法回答。
+        </p>
+        <ul>
+          <li><b>L3 长期记忆</b>：四个字段全可改，每项带「恢复默认」，改完立即作用于下一次生成。</li>
+          <li><b>L2 任务上下文</b>：JD 只放 150 字摘要，标明「全文不入上下文」；简历带 <code>selected_by</code> 与选择理由。</li>
+          <li><b>L1 工作记忆</b>：最近 6 条。第 7 条起标灰「已移出窗口」——但情景记忆仍然完整，滑上去就能看。</li>
+          <li><b>剔除清单</b>：payload 大字段、system prompt、重复的 JD/简历全文，底部一行说明，避免用户以为系统「看不见」。</li>
+        </ul>
+      </div>
+
+      <div class="panel" role="dialog" aria-label="本轮上下文">
+        <div class="panel-h">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/></svg>
+          <b>本轮装配的上下文</b>
+          <span class="x">✕</span>
+        </div>
+        <div class="panel-b">
+          <div class="grp">
+            <div class="grp-h"><span class="lb">L3</span><span class="nm">长期记忆 · 显式偏好</span><span class="cap">user_preferences</span></div>
+            <div class="fld"><span class="k">默认简历</span><span class="v">前端-2026</span><button class="rst">恢复默认</button></div>
+            <div class="fld"><span class="k">语气</span><span class="v">正式</span><button class="rst">恢复默认</button></div>
+            <div class="fld"><span class="k">称呼</span><span class="v">您好</span><button class="rst">恢复默认</button></div>
+            <div class="fld"><span class="k">长度上限</span><span class="v">180</span><span class="unit">字</span><button class="rst">恢复默认</button></div>
+          </div>
+          <div class="grp">
+            <div class="grp-h"><span class="lb">L2</span><span class="nm">任务上下文</span><span class="cap">本岗位快照</span></div>
+            <div class="fld"><span class="k">JD 摘要</span><span class="v">高级前端 · 负责 B 端工作台架构、性能治理、带 5 人团队…</span></div>
+            <div class="fld"><span class="k">全长</span><span class="v dim">2,431 字 · 全文不入上下文</span></div>
+            <div class="fld"><span class="k">选定简历</span><span class="v">前端-2026</span><span class="unit">selected_by: auto</span></div>
+            <div class="fld"><span class="k">选择理由</span><span class="v dim">与 JD 技术栈重合 9/11，含两条性能治理经历</span></div>
+            <div class="fld"><span class="k">上一条产物</span><span class="v dim">match_8f3a · 摘要引用，不重放全文</span></div>
+          </div>
+          <div class="grp">
+            <div class="grp-h"><span class="lb">L1</span><span class="nm">工作记忆 · 最近 6 条</span><span class="cap">在窗 6 / 全量 10</span></div>
+            <div class="hist">
+              <div class="hrow out"><span class="r">#4</span><span class="c">（早前摘要）已生成开场话术 168 字</span></div>
+              <div class="hrow"><span class="r">#5</span><span class="c">assistant · 匹配 78/100，两处硬缺口</span></div>
+              <div class="hrow"><span class="r">#6</span><span class="c">user · 那按这个岗位匹配一下我的简历…</span></div>
+              <div class="hrow"><span class="r">#7</span><span class="c">tool · select_resume → 前端-2026</span></div>
+              <div class="hrow"><span class="r">#8</span><span class="c">user · 换成后端简历再跑一次</span></div>
+              <div class="hrow"><span class="r">#9</span><span class="c">tool · list_resumes → 3 份</span></div>
+              <div class="hrow"><span class="r">#10</span><span class="c">assistant · 正在重跑匹配（本轮）</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel-f">
+          已剔除：payload 大字段 · system prompt · 重复 JD/简历全文<br />
+          估算 2.4K token · 在窗 6 / 窗口 6（无截断）
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 移动端 ================= -->
+  <!-- ================= 看板视图 ================= -->
+  <section class="stage-sec" id="board">
+    <div class="stage-head">
+      <h2>看板 · 同一批会话，按岗位状态分列</h2>
+      <p>原「岗位卡」页不是第二个对象，而是会话集合的另一种镜头：四列 = 四个岗位状态，卡片点开就回到那条会话。没有消息的岗位（1.x 历史数据、或用户主动清空过）也在这里，进去后从开场态继续。</p>
+    </div>
+
+    <div class="board">
+      <div class="bd-col">
+        <div class="bd-h"><span class="dot" style="background:var(--butter)"></span>待回复<span class="c">3</span></div>
+        <article class="bd-c on">
+          <div class="bd-t">高级前端工程师</div>
+          <div class="bd-co">有赞 · 2 步 · 14:20</div>
+          <div class="bd-m">话术已产出，等你确认</div>
+          <div class="bd-f"><span class="mono">本轮 −1 积分</span><span class="bd-go">回到会话</span></div>
+        </article>
+        <article class="bd-c">
+          <div class="bd-t">数据平台后端</div>
+          <div class="bd-co">快手 · 3 步 · 11:02</div>
+          <div class="bd-m">简历已按 JD 定制，差一次「记一笔」</div>
+          <div class="bd-f"><span class="mono">本轮 −5 积分</span><span class="bd-go">回到会话</span></div>
+        </article>
+        <article class="bd-c">
+          <div class="bd-t">前端架构师</div>
+          <div class="bd-co">字节 · 2/5 步 · 刚刚</div>
+          <div class="bd-m">正在生成，生成完会停</div>
+          <div class="bd-f"><span class="mono">进行中</span><span class="bd-go">查看</span></div>
+        </article>
+      </div>
+
+      <div class="bd-col">
+        <div class="bd-h"><span class="dot" style="background:var(--cobalt)"></span>待投递<span class="c">2</span></div>
+        <article class="bd-c">
+          <div class="bd-t">资深前端</div>
+          <div class="bd-co">小红书 · 2 步 · 昨天</div>
+          <div class="bd-m">简历就绪，还没投</div>
+          <div class="bd-f"><span class="mono">本轮 −5 积分</span><span class="bd-go">回到会话</span></div>
+        </article>
+        <article class="bd-c">
+          <div class="bd-t">H5 工程师</div>
+          <div class="bd-co">微店 · 1 步 · 11-18</div>
+          <div class="bd-m">简历就绪，还没投</div>
+          <div class="bd-f"><span class="mono">本轮 −1 积分</span><span class="bd-go">回到会话</span></div>
+        </article>
+      </div>
+
+      <div class="bd-col">
+        <div class="bd-h"><span class="dot" style="background:var(--mint)"></span>已投递<span class="c">5</span></div>
+        <article class="bd-c">
+          <div class="bd-t">Web 前端</div>
+          <div class="bd-co">某创业公司 · 1 步 · 09:31</div>
+          <div class="bd-m">已投 · 等回音</div>
+          <div class="bd-f"><span class="mono">3 天未回</span><span class="bd-go">回到会话</span></div>
+        </article>
+        <article class="bd-c">
+          <div class="bd-t">全栈工程师</div>
+          <div class="bd-co">SHEIN · 对话已清空</div>
+          <div class="bd-m">岗位在，对话记录已清；进去可重新聊</div>
+          <div class="bd-f"><span class="mono">—</span><span class="bd-go">新建对话</span></div>
+        </article>
+        <article class="bd-c">
+          <div class="bd-t">前端负责人</div>
+          <div class="bd-co">得物 · 4 步 · 11-19</div>
+          <div class="bd-m">已投 · 等回音</div>
+          <div class="bd-f"><span class="mono">5 天未回</span><span class="bd-go">回到会话</span></div>
+        </article>
+      </div>
+
+      <div class="bd-col">
+        <div class="bd-h"><span class="dot" style="background:var(--ink-3)"></span>已关闭<span class="c">3</span></div>
+        <article class="bd-c">
+          <div class="bd-t">前端专家</div>
+          <div class="bd-co">美团 · 6 步 · 11-02</div>
+          <div class="bd-m">岗位已关闭，180 天后自动清理</div>
+          <div class="bd-f"><span class="mono">保留至 2027-05</span><span class="bd-go">回看</span></div>
+        </article>
+        <article class="bd-c">
+          <div class="bd-t">Node 工程师</div>
+          <div class="bd-co">拼多多 · 3 步 · 10-28</div>
+          <div class="bd-m">岗位已关闭</div>
+          <div class="bd-f"><span class="mono">保留至 2027-04</span><span class="bd-go">回看</span></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="mob-sec" id="mobile">
+    <h2 style="font-size:22px;font-weight:700">移动端 · 390 视口</h2>
+    <p class="lede" style="margin-top:8px;font-size:13.5px;color:var(--ink-2);max-width:70ch">
+      票头压成一行（编号 · 步数尺 · 状态）；工序单照常展开，只把「思考」压到一行——因为「调了什么、拿到什么」不能折。确认带横向可滚。
+    </p>
+
+    <div class="phones">
+      <!-- 移动 · 开场 -->
+      <div class="phone">
+        <div class="p-top"><span class="back">←</span><b>高级前端工程师</b><span class="p-sub">有赞</span></div>
+        <div class="p-open">
+          <span class="eb">New session</span>
+          <h3>这个岗位，<br />你想先拿哪一样？</h3>
+          <p>把 JD 贴进输入框也算一句话。我会先建档（0 积分），再自己挑简历。</p>
+          <div class="p-goals">
+            <div class="p-goal">帮我投这个岗位<span>匹配 + 话术，分两轮</span></div>
+            <div class="p-goal">先看匹配度<span>5 积分</span></div>
+            <div class="p-goal">只要有份开场话术<span>1 积分</span></div>
+          </div>
+          <div class="p-foot">开场建档 create_job · 0 积分 · 不占步数<br />最多 5 步 · 生成完即停</div>
+        </div>
+        <div class="p-composer">
+          <div class="p-input"><span>贴 JD，或说你要什么…</span><span class="p-send">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </span></div>
+        </div>
+        <div class="p-tabbar"><span class="on">会话</span><span>看板</span><span>分析</span><span>简历</span></div>
+      </div>
+
+      <!-- 移动 · 待确认 -->
+      <div class="phone">
+        <div class="p-top"><span class="back">←</span><b>高级前端工程师</b><span class="p-sub">有赞</span></div>
+        <div class="p-ctx">
+          <span class="chip">前端-2026</span>
+          <span class="chip">正式 · 您好</span>
+          <span class="chip ghost">6 轮</span>
+        </div>
+        <div class="p-ms">
+          <article class="turn">
+            <div class="no">02 <span class="tick"><i class="on"></i><i class="gen"></i><i></i><i></i><i></i></span> <small>2/5</small> <span class="tag wait">等确认</span></div>
+            <div class="body">
+              <p class="brief">那按这个岗位匹配一下我的简历，看差在哪。</p>
+              <div class="ps">
+                <div class="ps-h"><span class="k">工序</span><span class="v">2 步</span><span class="spacer"></span><span class="cap">生成 −5</span></div>
+                <div class="ps-row">
+                  <span class="i">①</span>
+                  <div>
+                    <p class="th">先看看你手上有几份简历。</p>
+                    <div class="ac"><span class="kind t">工具</span><code>list_resumes</code><span class="ob">→ 3 份</span></div>
+                  </div>
+                </div>
+                <div class="ps-row gen">
+                  <span class="i">②</span>
+                  <div>
+                    <p class="th">这轮交付匹配结论；先比一遍简历。</p>
+                    <div class="ac sub"><span class="kind p">参数解析</span><code>select_resume</code><span class="ob">→《前端-2026》</span></div>
+                    <div class="ac"><span class="kind g">生成</span><code>run_match</code><span class="ob">→ 78 · 9/11</span><span class="fee paid">−5 积分</span></div>
+                  </div>
+                </div>
+                <div class="ps-end">终点 · 生成动作 → 本轮结束</div>
+              </div>
+              <div class="res">
+                <div class="res-top">
+                  <span class="score num">78<small>/100</small></span>
+                  <div>
+                    <div class="lbl">两处硬缺口</div>
+                    <span class="badge" style="margin-top:4px">9/11 命中</span>
+                  </div>
+                </div>
+                <div class="res-list">
+                  <div class="res-row ok"><span class="mk">✓</span><span>命中 <b>React、TS、性能</b>。</span></div>
+                </div>
+              </div>
+              <div class="hand">
+                <button class="act solid" style="font-size:11px">复制话术</button>
+                <button class="act" style="font-size:11px">记一笔</button>
+                <button class="act" style="font-size:11px">改写 <span class="cost-in">1 积分</span></button>
+              </div>
+            </div>
+          </article>
+        </div>
+        <div class="p-composer">
+          <div class="p-input"><span>说下一步…</span><span class="p-send">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </span></div>
+        </div>
+        <div class="p-tabbar"><span class="on">会话</span><span>看板</span><span>分析</span><span>简历</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 机制 → 界面 ================= -->
+  <section class="doc-sec" id="trace">
+    <h2>机制 → 界面：每一条需求，落在哪个像素上</h2>
+    <p class="lede">
+      上一版只有形态（引文 / 稿件 / 边注），没有机制。这一版先列机制，再给承载它的组件——凡是找不到出处的装饰，一律删掉。
+    </p>
+    <table>
+      <thead><tr><th style="width:26%">机制（出处）</th><th style="width:30%">界面承载</th><th style="width:30%">用户看到什么</th><th style="width:14%">不做的后果</th></tr></thead>
+      <tbody>
+        <tr><td><b>有限 5 步 ReAct</b><br /><span class="m">§0.2-2 · §3.1</span></td><td>票头五格步数尺 <code>.tick</code></td><td>2/5，空格是没花掉的预算；填满变「达上限」</td><td>突然停住，用户以为坏了</td></tr>
+        <tr><td><b>工具 ≠ 生成</b><br /><span class="m">§2B.1 · §2B.4</span></td><td>工序单三种记号：◆ 工具 / ◇ 解析 / ● 生成</td><td>蓝方块=只读事实、空心=挑参数、橘点=要交付且计费</td><td>用户以为每次调用都要钱</td></tr>
+        <tr><td><b>工具 0 积分，生成 1/5</b><br /><span class="m">§0.4-3</span></td><td>页头价目条 + 每行末端单价 + 发起前「上限」</td><td>「工具 0 · 解析 0 · 生成 1–5」常驻；生成行标 −5</td><td>不敢点，或点完被扣分</td></tr>
+        <tr><td><b>每步可见（思考→调用→结果）</b><br /><span class="m">§0.4-1</span></td><td>工序单一行为一步：<code>.th</code> 思考、<code>code</code> 动作、<code>.ob</code> 观察</td><td>一轮三行，历史轮次不消失、不折叠</td><td>黑盒 Agent，错了无法归因</td></tr>
+        <tr><td><b>自动选简历可纠正</b><br /><span class="m">§2B.5 · §3.4</span></td><td>解析行内 <button class="swap" style="font-size:10.5px;color:var(--cobalt)">换一份</button> + 上下文条「换」</td><td>改完立刻用新简历重跑这一轮，不是「下次生效」</td><td>用户只能重说一遍，还可能被判成闲聊</td></tr>
+        <tr><td><b>生成即终点，需确认</b><br /><span class="m">§3.2 注 · §0.4-2</span></td><td>产物下「确认带」<code>.hand</code> + 工序单末行「本轮结束」</td><td>「下一步：复制话术 / 记一笔 / 改写 / 存为简历」</td><td>产出后无从下手，只能自己打字</td></tr>
+        <tr><td><b>状态必经状态机</b><br /><span class="m">§2B.2 mark_*</span></td><td>状态推进条 <code>.trans</code></td><td><code>greeting_sent → applied</code>，注明事件已追加</td><td>状态从哪来的说不清</td></tr>
+        <tr><td><b>三态记忆 + 装配上下文</b><br /><span class="m">§2A.3 · §2C</span></td><td>上下文抽屉：L3 / L2 / L1 + 剔除清单</td><td>这轮读了哪 6 条、JD 只有摘要、payload 没进</td><td>「它怎么忘了我刚说的」无法解释</td></tr>
+        <tr><td><b>一会话 = 一岗位</b><br /><span class="m">§2.1.2 · §4 · M16</span></td><td>侧栏会话列表 + 页头岗位名；会话行状态点只读</td><td>点会话即切换，岗位名只在页头出现一次</td><td>用户找不到上次的对话，或被要求先理解「岗位」</td></tr>
+        <tr><td><b>域外兜底</b><br /><span class="m">§0.3 · §3.3</span></td><td>无工序单的一轮 + 三个可点目标</td><td>「我只做匹配和话术」+ 引导句</td><td>变成通用闲聊，成本失控</td></tr>
+        <tr><td><b>建议短语确认后直接提交</b><br /><span class="m">M17 · N-29 · N-30</span></td><td>composer 上方常驻三枚 <code>.sug</code>，按已产出动作轮换</td><td>点击绝不写输入框；生成类弹费用确认条，确认后才直接提交；0 分免确认</td><td>建议混进输入框，或误扣分</td></tr>
+        <tr><td><b>不替用户对外投递</b><br /><span class="m">§0.3 · §6</span></td><td>按钮文案「记一笔：已投递」</td><td>说的是「我已投，你记录」而非「你替我投」</td><td>越过产品边界，责任不清</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ================= 帧 → 界面 ================= -->
+  <section class="doc-sec" id="frames">
+    <h2>SSE 帧 → 界面：一行一个事件，别让前端自己猜</h2>
+    <p class="lede">
+      实现侧实际发出 8 种帧（<code>app/services/conversation.py</code> + <code>react.py</code>）。最容易做错的是<b>步数计数</b>：
+      一次工具调用会产生 <code>reasoning</code> + <code>tool_call</code> + <code>tool_result</code> 三条帧，但它只消耗<b>一步</b>。按帧数点亮格子，会在第二步就显示 5/5。
+    </p>
+    <table>
+      <thead><tr><th style="width:16%">帧</th><th style="width:26%">载荷</th><th style="width:42%">界面落点</th><th style="width:16%">步数</th></tr></thead>
+      <tbody>
+        <tr><td><code>reasoning</code></td><td><code>text</code></td><td>新开一格，写入 <code>.th</code>（1 行截断，点开看全文）</td><td><span class="pill now">+1 步</span></td></tr>
+        <tr><td><code>tool_call</code></td><td><code>tool</code> <code>args</code></td><td>该格动作行：<code>◆ tool(args)</code></td><td>0</td></tr>
+        <tr><td><code>tool_result</code></td><td><code>tool</code> <code>result{ok,result}</code></td><td>该格观察：结果摘要；<code>ok=false</code> 标红并显示 <code>detail</code></td><td>0</td></tr>
+        <tr><td><code>resume_selected</code></td><td><code>resume_id</code> <code>title</code></td><td>解析行 + 「换一份」；同步上下文条简历 chip</td><td>0</td></tr>
+        <tr><td><code>stage</code></td><td><code>text</code></td><td>该格下的进度行，<b>覆盖式更新</b>（不堆叠成日志）</td><td>0</td></tr>
+        <tr><td><code>message</code></td><td><code>delta</code></td><td>产物正文追加 + 光标；<b>仅话术流式</b>，匹配不流式</td><td>0</td></tr>
+        <tr><td><code>done</code></td><td><code>action</code> <code>cost</code> <code>remaining_credits</code> <code>limit_reached</code></td><td>收尾：产物定稿、余额回写、按 <code>action</code> 生成确认带；<code>limit_reached</code> → 上限态</td><td>0</td></tr>
+        <tr><td><code>error</code></td><td><code>code</code> <code>message</code></td><td>行内错误条，<b>原文展示后端 message</b>（已含退款说明），不自造文案</td><td>0</td></tr>
+      </tbody>
+    </table>
+    <p class="lede" style="margin-top:12px">
+      <b>没有帧的中断</b>：连接断了就收不到任何事件。前端只能本地判定——收到过 <code>message</code> 且没收到 <code>done</code> ⇒ 片段态（后端落库 <code>interrupted</code>、积分不退）；
+      一条 <code>message</code> 都没收到 ⇒ 后端在 <code>finally</code> 里退款，文案要说「未产出，积分已退回」。
+    </p>
+  </section>
+
+  <!-- ================= 建议短语轮换 ================= -->
+  <section class="doc-sec" id="suggest">
+    <h2>建议短语：常驻三枚，按已产出动作轮换</h2>
+    <p class="lede">
+      M17 / N-29 / N-30：空白页最难的是「第一句说什么」。三枚 chip 常驻输入框上方，点击<b>绝不写入输入框</b>（社区最佳实践：建议不进输入框）——生成类先弹费用确认条，确认后直接作为请求发给 Agent；0 分短语免确认直提交。
+      用过后按本会话已产出的动作派生下一组，恒定三枚、末位恒为 0 分，且不与确认带的「改写 / 记一笔 / 存为简历」重复。
+    </p>
+    <div class="sug-demo">
+      <div class="sug-state">
+        <div class="sug-state-h"><b>① 无产出</b><span class="m">nextSuggestions(used)</span></div>
+        <div class="suggest-row">
+          <button class="sug"><span>按这个岗位匹配简历</span><span class="fee paid">5 分</span></button>
+          <button class="sug"><span>帮我写一段打招呼的话</span><span class="fee paid">1 分</span></button>
+          <button class="sug"><span>我有哪些简历</span><span class="fee">0 分</span></button>
+        </div>
+      </div>
+      <div class="sug-state">
+        <div class="sug-state-h"><b>② 已有话术</b><span class="m">nextSuggestions(used)</span></div>
+        <div class="suggest-row">
+          <button class="sug"><span>按这个岗位匹配简历</span><span class="fee paid">5 分</span></button>
+          <button class="sug"><span>帮我写一段跟进话术，催一下 HR</span><span class="fee paid">1 分</span></button>
+          <button class="sug"><span>我有哪些简历</span><span class="fee">0 分</span></button>
+        </div>
+      </div>
+      <div class="sug-state">
+        <div class="sug-state-h"><b>③ 已有匹配</b><span class="m">nextSuggestions(used)</span></div>
+        <div class="suggest-row">
+          <button class="sug"><span>帮我写一段打招呼的话</span><span class="fee paid">1 分</span></button>
+          <button class="sug"><span>帮我写一段跟进话术，催一下 HR</span><span class="fee paid">1 分</span></button>
+          <button class="sug"><span>我有哪些简历</span><span class="fee">0 分</span></button>
+        </div>
+      </div>
+      <div class="sug-state">
+        <div class="sug-state-h"><b>④ 两者都有</b><span class="m">nextSuggestions(used)</span></div>
+        <div class="suggest-row">
+          <button class="sug"><span>帮我写一段跟进话术，催一下 HR</span><span class="fee paid">1 分</span></button>
+          <button class="sug"><span>帮我写一段面试回复话术</span><span class="fee paid">1 分</span></button>
+          <button class="sug"><span>我有哪些简历</span><span class="fee">0 分</span></button>
+        </div>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:12px">
+      <b>为什么不是 placeholder</b>：提示文字放输入框内，一输入就消失、提交前无法核对、对比度常不足；固定预填又会被当成用户已输入的内容。
+      社区最佳实践是放在输入框<b>外部</b>，点击绝不写输入框；生成类弹费用确认条、确认后才直接提交，0 分免确认。单价与页头价目条同源，未绑定岗位时匹配 chip 以 <code>aria-disabled</code> 标记。
+    </p>
+  </section>
+
+  <!-- ================= 与 v1 / 现状差异 ================= -->
+  <section class="doc-sec" id="diff">
+    <h2>与 v1 的差异：形态留着，机制补上</h2>
+    <p class="lede">v1 的引文 / 稿件 / 去气泡方向是对的，问题在于它只描述了「长什么样」，没描述「怎么就干完了」。下面逐项改。</p>
+    <table>
+      <thead><tr><th style="width:20%">项</th><th style="width:38%">v1</th><th style="width:42%">v2</th></tr></thead>
+      <tbody>
+        <tr><td>轨迹</td><td>产物下方 mono 边注，只有「调了什么 + 结果」</td><td>产物上方工序单：<b>思考 / 动作 / 观察 / 计费</b> 四件套，一步一行，生成行加橘规</td></tr>
+        <tr><td>步数上限</td><td>无表达</td><td>票头五格尺常驻；达上限是独立一态，含「接着做」出口</td></tr>
+        <tr><td>工具 / 生成</td><td>靠点的颜色区分（钴蓝 / 橘）</td><td>三种记号 + 价格位（0 / −1 / −5）+ 「生成行 = 终点」的橘色左规</td></tr>
+        <tr><td>首轮</td><td>620px Loud 建档卡 + JD 文本域 + 「开始对话」主按钮</td><td>对话开场 + 目标句 + composer；建档是 <code>create_job</code> 工具，不是表单提交</td></tr>
+        <tr><td>开场引导</td><td>输入区只有灰色 placeholder，看不见也点不到</td><td>composer 上方三枚建议短语，点击弹费用确认后直接提交、按产出动作轮换（见 <a href="#suggest">轮换四态</a>）</td></tr>
+        <tr><td>确认</td><td>动作条（复制 / 更短 / 重新生成）</td><td>确认带：先给状态推进，再给生成类动作，末尾「或直接说下一步」</td></tr>
+        <tr><td>上下文</td><td>单行 chip，无法查看装配内容</td><td>chip + 抽屉：L3 / L2 / L1 三级 + 剔除清单 + token 估算</td></tr>
+        <tr><td>中断</td><td>「继续（带 interrupt_id 续写）」</td><td>「重新生成（再扣费）/ 就留着这段」——<code>interrupt_id</code> 后端未实现，不承诺免费续写</td></tr>
+        <tr><td>出错</td><td>「已退还积分」但注明「后端未实现回滚」</td><td>后端已实现 <code>refund_credits</code>，文案与 <code>error.message</code> 一致，直接展示</td></tr>
+        <tr><td>域外</td><td>无此态</td><td>无工序单的一轮，明示「只做两件事」，0 积分</td></tr>
+      </tbody>
+    </table>
+    <footer>
+      设计稿 v3 · 2026-11-27 · 机制条款号来自 <code>docs/v2/DESIGN_conversation_page.md</code>；帧与工具名按 <code>app/services/conversation.py</code>、<code>react.py</code>、<code>tools.py</code> 实读核对；建议短语按 M17 / N-29 / N-30 同步。<br />
+      本文件是评审样张，不与实现共享代码；落地拆解与验收断言见 <code>docs/v2/DESIGN_conversation_page.md</code>。
+    </footer>
+  </section>
+</div>
+
+<script>
+// 状态切换
+const consoleEl = document.querySelector('.console');
+document.querySelectorAll('[data-set-state]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const state = btn.dataset.setState;
+    consoleEl.dataset.state = state;
+    document.querySelectorAll('[data-set-state]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b === btn))
+    );
+    const ms = consoleEl.querySelector('.ms');
+    ms.dataset.scrolled = '';
+    const variant = ms.querySelector('[data-v="' + state + '"]');
+    if (variant) {
+      ms.scrollTop = variant.offsetTop - 10;
+    } else {
+      ms.scrollTop = 0;
+    }
+  });
+});
+// 主题切换
+document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const ink = btn.dataset.setTheme === 'ink';
+    document.documentElement.classList.toggle('ink', ink);
+    document.querySelectorAll('[data-set-theme]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b === btn))
+    );
+  });
+});
+</script>
+</body>
+</html>

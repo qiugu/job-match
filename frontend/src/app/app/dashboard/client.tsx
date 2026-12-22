@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { BarChart3, Briefcase, KeyRound, Shield } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BarChart3, KeyRound, Plus, Shield } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
   IconChevronDown,
   IconDoc,
   IconLogout,
-  IconTarget,
 } from "@/components/shared/icons/XaiIcons";
 import { usePathname, useRouter } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -30,15 +30,17 @@ import {
   SidebarProvider,
   SidebarTrigger
 } from "@/components/ui/sidebar";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger
-} from "@/components/ui/tooltip";
 import Logo from "@/components/shared/Logo";
 import { useLocale, useTranslations } from "@/i18n/compat/client";
 import { useAuthStore } from "@/store/useAuthStore";
+import {
+  listConversations,
+  listJobs,
+  deleteConversation,
+  type ConversationSummary,
+} from "@/lib/jobmatch";
+import { onConversationsChanged, emitConversationsChanged } from "@/lib/conversationEvents";
+import { SessionSidebar } from "@/components/session/SessionSidebar";
 
 interface MenuItem {
   title: string;
@@ -50,6 +52,7 @@ interface MenuItem {
 
 const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   const t = useTranslations("dashboard");
+  const tc = useTranslations("conversation");
   const tAuth = useTranslations();
   const user = useAuthStore((state) => state.user);
   const displayName = user?.nickname || user?.username || "";
@@ -58,20 +61,12 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     user && user.credits < 0
       ? tAuth("auth.quotaUnlimited")
       : `${tAuth("auth.quota")} · ${user?.credits ?? 0}`;
-  const sidebarItems: MenuItem[] = [
+  // v3 导航：会话是唯一一级对象，岗位退为会话属性（见 DESIGN §1）。
+  // 原「简历匹配 / 我的投递（岗位卡）」两项删除：前者=点会话即进入，
+  // 后者=同一数据集的看板视图 ?view=board（旧 /jobs 路由重定向）。
+  const secondaryItems: MenuItem[] = [
     {
-      title: t("sidebar.jobmatch"),
-      url: "/app/dashboard/match",
-      icon: IconTarget,
-    },
-    {
-      // 岗位卡（机会管理）：独立入口，取代匹配页内的抽屉按钮
-      title: t("sidebar.jobs"),
-      url: "/app/dashboard/jobs",
-      icon: Briefcase,
-    },
-    {
-      // 投递分析：按日趋势 / 漏斗 / 状态分布，与「我的投递」并列的报表入口
+      // 投递分析：时序聚合报表，不是对象列表，与会话列表不构成重复
       title: t("sidebar.analytics"),
       url: "/app/dashboard/analytics",
       icon: BarChart3,
@@ -86,11 +81,97 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   const router = useRouter();
   const pathname = usePathname();
   const locale = useLocale();
+  // 会话主键在 ?job=：订阅地址栏 search，侧栏高亮与列表刷新都随它联动
+  // （此前只在渲染时读 window.location.search，直接导航不会触发重绘）。
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const activeJobId = useMemo(
+    () => new URLSearchParams(searchStr).get("job") ?? "",
+    [searchStr]
+  );
   const [open, setOpen] = useState(true);
   const [collapsible, setCollapsible] = useState<"offcanvas" | "icon" | "none">(
     "icon"
   );
   const [passwordOpen, setPasswordOpen] = useState(false);
+  // 会话列表数据源：GET /api/conversations（只返回有消息的 job）。
+  // 看板用的岗位列表在 ?view=board 页内自行加载，侧栏不重复请求。
+  const [sessions, setSessions] = useState<ConversationSummary[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [streamingJobId, setStreamingJobId] = useState<string | null>(null);
+  const [view, setView] = useState<"list" | "board">(
+    typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("view") === "board"
+      ? "board"
+      : "list"
+  );
+
+  const refreshSessions = useCallback(() => {
+    void listConversations(30)
+      .then((res) => {
+        setSessions(res.items);
+        setNextCursor(res.next_cursor);
+      })
+      .catch(() => {
+        // 侧栏列表失败不阻断当前会话；保留已渲染内容
+        // （对话页完成一轮或建档后也会广播事件触发重拉）
+      });
+  }, []);
+
+  useEffect(() => {
+    refreshSessions();
+    // 同一会话内继续对话 / 新建会话后地址栏变化不足以覆盖全部场景：
+    // 对话页完成一轮会广播 CONVERSATIONS_CHANGED_EVENT，订阅后即时刷新侧栏。
+    return onConversationsChanged(refreshSessions);
+  }, [pathname, searchStr, refreshSessions]);
+
+  const loadMore = useCallback(() => {
+    if (!nextCursor) return;
+    void listConversations(30, nextCursor).then((res) => {
+      setSessions((prev) => {
+        const seen = new Set(prev.map((s) => s.job_id));
+        return [...prev, ...res.items.filter((s) => !seen.has(s.job_id))];
+      });
+      setNextCursor(res.next_cursor);
+    }).catch(() => {
+      // 翻页失败保留当前页，用户可重试
+    });
+  }, [nextCursor]);
+
+  const openSession = useCallback((jobId: string) => {
+    setView("list");
+    router.push(`/app/dashboard/match?job=${encodeURIComponent(jobId)}`);
+  }, [router]);
+
+  const newSession = useCallback(() => {
+    setView("list");
+    router.push("/app/dashboard/match");
+  }, [router]);
+
+  // 删除会话：仅清消息、岗位资产保留（后端 DELETE /api/conversations/{job_id}）。
+  // 删除后广播事件刷新侧栏；若删的是当前打开会话，跳回无 job 的新会话页。
+  const handleDeleteSession = useCallback(
+    async (jobId: string) => {
+      try {
+        await deleteConversation(jobId);
+        emitConversationsChanged();
+        if (activeJobId === jobId) {
+          setView("list");
+          router.push("/app/dashboard/match");
+        }
+        toast.success(tc("deleteSessionSuccess"));
+      } catch {
+        toast.error(tc("deleteSessionError"));
+      }
+    },
+    [activeJobId, router, tc]
+  );
+
+  const changeView = useCallback((next: "list" | "board") => {
+    setView(next);
+    router.push(next === "board"
+      ? "/app/dashboard/match?view=board"
+      : "/app/dashboard/match");
+  }, [router]);
 
   const handleItemClick = (item: MenuItem) => {
     if (item.items) {
@@ -123,7 +204,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         <Sidebar
           collapsible={collapsible}
           className="border-r border-xai-hairline-soft bg-xai-canvas"
-        >          <SidebarHeader className="h-[64px] flex-row items-center gap-2.5 border-b-2 border-ink px-5 py-0">
+        >          <SidebarHeader className="h-[64px] flex-row items-center gap-2.5 border-b border-line px-5 py-0">
             <div
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
               onClick={() => router.push(`/${locale}`)}
@@ -144,84 +225,59 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
           </SidebarHeader>
 
           <SidebarContent className="px-4 py-6">
-            <SidebarGroup className="p-0">
-              <SidebarGroupContent>
-                {/* 等宽大写分组标签，纯装饰、不随语言切换 */}
-                {open && (
-                  <p className="xai-eyebrow mb-3 pl-3 text-[10px]">
-                    WORKSPACE
-                  </p>
-                )}
-                <SidebarMenu className="space-y-1.5">
-                  {sidebarItems.map((item) => {
-                    const active = isItemActive(item);
-                    return (
-                      <TooltipProvider delayDuration={0} key={item.title}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
+            {open ? (
+              <SessionSidebar
+                sessions={sessions}
+                activeJobId={activeJobId}
+                streamingJobId={streamingJobId}
+                view={view}
+                hasMore={Boolean(nextCursor)}
+                onNew={newSession}
+                onOpen={openSession}
+                onViewChange={changeView}
+                onLoadMore={loadMore}
+                onDelete={handleDeleteSession}
+                menuSlot={
+                  <SidebarGroup className="mb-3 border-b border-xai-hairline-soft p-0 pb-3">
+                    <SidebarGroupContent>
+                      <SidebarMenu className="space-y-1.5">
+                        {secondaryItems.map((item) => {
+                          const active = isItemActive(item);
+                          return (
                             <SidebarMenuItem key={item.title}>
                               <SidebarMenuButton
-                                asChild
+                                onClick={() => handleItemClick(item)}
                                 isActive={active}
                                 className={cn(
-                                  "h-10 w-full rounded-lg px-3.5 transition-colors duration-150",
+                                  "h-9 w-full rounded-lg px-3.5 text-[13px] transition-colors",
                                   active
-                                    ? "bg-cobalt text-white hover:bg-cobalt-deep hover:text-white"
+                                    ? "bg-paper-2 font-medium text-ink"
                                     : "text-ink-3 hover:bg-paper-2 hover:text-ink"
                                 )}
                               >
-                                <div
-                                  className="flex min-w-0 items-center gap-2.5 cursor-pointer"
-                                  onClick={() => handleItemClick(item)}
-                                >
-                                  <item.icon
-                                    size={18}
-                                    className="shrink-0"
-                                  />
-                                  {open && (
-                                    <span
-                                      className={cn(
-                                        "flex-1 truncate text-[13px]",
-                                        active && "font-medium"
-                                      )}
-                                    >
-                                      {item.title}
-                                    </span>
-                                  )}
-                                </div>
+                                <item.icon size={16} className="shrink-0" />
+                                <span className="truncate">{item.title}</span>
                               </SidebarMenuButton>
-                              {item.items && open && (
-                                <div className="ml-9 mt-1 space-y-1 border-l border-xai-hairline pl-3">
-                                  {item.items.map((subItem) => (
-                                    <div
-                                      key={subItem.href}
-                                      className={cn(
-                                        "cursor-pointer rounded-lg px-3 py-2 text-[13px] transition-colors",
-                                        pathname === subItem.href
-                                          ? "bg-xai-surface-2 font-medium text-xai-text"
-                                          : "text-xai-mute hover:text-xai-text"
-                                      )}
-                                      onClick={() => router.push(subItem.href)}
-                                    >
-                                      {subItem.title}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
                             </SidebarMenuItem>
-                          </TooltipTrigger>
-                          {!open && (
-                            <TooltipContent side="right" className="font-medium">
-                              {item.title}
-                            </TooltipContent>
-                          )}
-                        </Tooltip>
-                      </TooltipProvider>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
+                          );
+                        })}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  </SidebarGroup>
+                }
+              />
+            ) : (
+              <SidebarMenu className="space-y-1.5">
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    onClick={newSession}
+                    className="h-10 w-full justify-center"
+                  >
+                    <Plus size={18} aria-hidden />
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            )}
           </SidebarContent>
 
           {/* 账号区：头像 + 昵称 + 额度，整行即账号菜单触发器。
@@ -234,7 +290,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                     type="button"
                     className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-xai-text"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-paper-2 text-[13px] font-semibold text-ink">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-paper-2 text-[13px] font-semibold text-ink">
                       {displayName?.[0]?.toUpperCase() || "U"}
                     </span>
                     {open && (
@@ -262,7 +318,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                 <DropdownMenuContent
                   side="top"
                   align="start"
-                  className="theme-xai w-60 rounded-xl border-2 border-ink bg-ppcard p-1.5"
+                  className="theme-xai w-60 rounded-xl border border-line bg-ppcard p-1.5 shadow-lg"
                 >
                   <div className="px-2.5 py-2">
                     <p

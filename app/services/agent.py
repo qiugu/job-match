@@ -46,6 +46,8 @@ from app.schemas.agent import (
     MatchResult,
 )
 from app.services.match_metrics import MatchStageError, match_request, match_stage
+from app.services.memories import render_memory_guidance
+from app.services.preferences import render_preference_guidance
 from app.services.trace_observability import get_trace_id, record_span
 from app.services.usage import get_run_usage_callback
 
@@ -208,6 +210,12 @@ async def _invoke_match_stage(
     raise AssertionError("unreachable")
 
 
+def _append_user_guidance(prompt: str, state: AgentState) -> str:
+    """把长期记忆渲染块追加到提示词末尾；无记忆时原样返回，提示词不变。"""
+    guidance = str(state.get("user_guidance") or "").strip()
+    return f"{prompt}\n\n{guidance}" if guidance else prompt
+
+
 def _flatten_keywords(analysis: JDAnalysis) -> list[str]:
     """把 JD 分析结果打平为关键词列表（去重、上限 20）。
 
@@ -255,9 +263,12 @@ async def resume_match(state: AgentState) -> AgentState:
         cause = RuntimeError("JD 分析未产出结果，无法执行匹配")
         raise MatchStageError("resume_match", cause) from cause
     # 消费 jd_extract 的格式化结果（结构化 JD 要点）进行匹配。
-    prompt = RESUME_MATCHER_PROMPT.format(
-        jd_analyze_results=jd_analyze_results.model_dump_json(),
-        resume=state["resume_text"]
+    prompt = _append_user_guidance(
+        RESUME_MATCHER_PROMPT.format(
+            jd_analyze_results=jd_analyze_results.model_dump_json(),
+            resume=state["resume_text"],
+        ),
+        state,
     )
     try:
         model_with_structure = get_match_llm("analyze").with_structured_output(
@@ -279,9 +290,12 @@ async def resume_match(state: AgentState) -> AgentState:
 async def analyze_match(state: AgentState) -> AgentState:
     """一次联合提取 JD 分类并生成匹配分析。"""
 
-    prompt = MATCH_ANALYSIS_PROMPT.format(
-        jd=state["jd_text"],
-        resume=state["resume_text"],
+    prompt = _append_user_guidance(
+        MATCH_ANALYSIS_PROMPT.format(
+            jd=state["jd_text"],
+            resume=state["resume_text"],
+        ),
+        state,
     )
     try:
         model_with_structure = get_match_llm("analyze").with_structured_output(
@@ -415,9 +429,12 @@ async def rewrite_resume(state: AgentState) -> AgentState:
     if resume_match_results is None:
         state["error"] = state.get("error") or "匹配结果缺失，无法重写简历"
         return state
-    prompt = RESUME_REWRITE_PROMPT.format(
-        resume_match_results=resume_match_results.model_dump_json(indent=2),
-        resume_text=state["resume_text"]
+    prompt = _append_user_guidance(
+        RESUME_REWRITE_PROMPT.format(
+            resume_match_results=resume_match_results.model_dump_json(indent=2),
+            resume_text=state["resume_text"],
+        ),
+        state,
     )
     resp = await asyncio.wait_for(model.ainvoke(prompt), timeout=settings.llm_timeout)
     state["markdown_content"] = _strip(_to_text(resp.content))
@@ -432,10 +449,13 @@ async def keyword_optimize(state: AgentState) -> AgentState:
     kw = "、".join(state.get("keywords", []))
     # 紧凑 JSON（不带 indent）：indent=2 的缩进/换行会额外增加 30%+ 的输入 token，
     # 抬高 TTFT 与费用，对模型解析没有帮助。
-    prompt = KEYWORDS_OPTIMIZE.format(
-        resume_match_results=resume_match_results.model_dump_json(),
-        resume_text=state["resume_text"],
-        kw=kw
+    prompt = _append_user_guidance(
+        KEYWORDS_OPTIMIZE.format(
+            resume_match_results=resume_match_results.model_dump_json(),
+            resume_text=state["resume_text"],
+            kw=kw,
+        ),
+        state,
     )
     try:
         resp = await _invoke_match_stage(
@@ -448,10 +468,47 @@ async def keyword_optimize(state: AgentState) -> AgentState:
     return state
 
 
+PREVIOUS_COVER_LETTER_CHARS = 800
+
+
+def build_cover_letter_prompt(
+    *,
+    jd_text: str,
+    resume_text: str,
+    scene: str,
+    preferences: dict | None = None,
+    memories: list[dict] | None = None,
+    previous_content: str | None = None,
+) -> str:
+    """话术生成 prompt：场景 + 结构化偏好 + 长期记忆 + 本会话上一版（仅供改写参考）。"""
+    guidance = COVER_LETTER_SCENES.get(scene, COVER_LETTER_SCENES["greeting"])
+    prompt = (
+        COVER_LETTER_PROMPT.format(
+            scene=guidance,
+            jd_text=jd_text,
+            resume_text=resume_text,
+        )
+        + render_preference_guidance(preferences)
+        + render_memory_guidance(memories)
+    )
+    previous = (previous_content or "").strip()
+    if previous:
+        prompt += (
+            "\n\n本会话上一版话术（仅供改写参考；若用户要求新的场景或新内容，"
+            "请重新撰写，不要照抄）：\n"
+            + previous[:PREVIOUS_COVER_LETTER_CHARS]
+        )
+    return prompt
+
+
 async def run_cover_letter(
     jd_text: str,
     resume_text: str,
     scene: str = "greeting",
+    *,
+    preferences: dict | None = None,
+    memories: list[dict] | None = None,
+    previous_content: str | None = None,
 ) -> str:
     """独立话术生成链路：单次 LLM 调用，不进 LangGraph 图。
 
@@ -461,11 +518,13 @@ async def run_cover_letter(
     if not is_configured():
         raise RuntimeError("LLM 未配置：请在 .env 设置 LLM_API_KEY 等参数")
 
-    guidance = COVER_LETTER_SCENES.get(scene, COVER_LETTER_SCENES["greeting"])
-    prompt = COVER_LETTER_PROMPT.format(
-        scene=guidance,
+    prompt = build_cover_letter_prompt(
         jd_text=jd_text,
         resume_text=resume_text,
+        scene=scene,
+        preferences=preferences,
+        memories=memories,
+        previous_content=previous_content,
     )
     try:
         resp = await asyncio.wait_for(
@@ -478,6 +537,51 @@ async def run_cover_letter(
         logger.exception("话术生成失败: %s", e)
         raise RuntimeError(f"话术生成失败：{e}") from e
     return _to_text(resp.content).strip()
+
+
+async def run_cover_letter_stream(
+    jd_text: str,
+    resume_text: str,
+    scene: str = "greeting",
+    *,
+    preferences: dict | None = None,
+    memories: list[dict] | None = None,
+    previous_content: str | None = None,
+):
+    """流式话术生成：逐 chunk yield 文本增量（2.0 SSE 的 message delta 源）。
+
+    与 run_cover_letter 共用同一 prompt、场景白名单与偏好注入，只把
+    ``model.ainvoke`` 换成 ``model.astream``。厂商不支持流式时会退化为单个
+    chunk，SSE 调用方无需区分（规划 §4.1「兜底」）。
+
+    注意：``asyncio.CancelledError`` 继承 BaseException，不会被下面的
+    ``except Exception`` 吞掉——客户端断连时必须向上传播给编排层做片段落库。
+    """
+    if not is_configured():
+        raise RuntimeError("LLM 未配置：请在 .env 设置 LLM_API_KEY 等参数")
+
+    prompt = build_cover_letter_prompt(
+        jd_text=jd_text,
+        resume_text=resume_text,
+        scene=scene,
+        preferences=preferences,
+        memories=memories,
+        previous_content=previous_content,
+    )
+    try:
+        async with asyncio.timeout(settings.llm_timeout):
+            async for chunk in model.astream(prompt):
+                text = _to_text(chunk.content)
+                if text:
+                    yield text
+    except asyncio.TimeoutError:
+        logger.exception("话术流式生成超时")
+        raise RuntimeError(
+            "话术生成请求超时（LLM 接口未在规定时间内响应），请稍后重试"
+        )
+    except Exception as e:  # noqa: BLE001 - 与 run_cover_letter 的错误语义保持一致
+        logger.exception("话术流式生成失败: %s", e)
+        raise RuntimeError(f"话术生成失败：{e}") from e
 
 
 def build_graph():
@@ -502,6 +606,8 @@ def build_graph():
 async def run_match(
     master_text: str,
     jd_text: str,
+    *,
+    guidance: str = "",
 ) -> tuple[list[str], str, dict | None]:
     """执行匹配工作流，返回 (关键词, 优化后简历, 匹配分析)。
 
@@ -519,6 +625,7 @@ async def run_match(
         init: AgentState = {
             "resume_text": master_text,
             "jd_text": jd_text,
+            "user_guidance": guidance,
         }
         result = await graph.ainvoke(init)
 

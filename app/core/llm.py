@@ -64,11 +64,22 @@ def get_match_llm(stage: MatchStage):
 def is_configured() -> bool:
     return bool(settings.llm_api_key)
 
-model = init_chat_model(
-    settings.llm_model,
-    api_key=settings.llm_api_key,
-    model_provider=settings.llm_provider,
-    # base_url=settings.llm_base_url,
-    timeout=settings.llm_timeout,
-    temperature=0.1
-)
+def build_decision_model():
+    """Agent 决策循环（services/react.py）使用的模型。
+
+    必须显式传 base_url：init_chat_model 在缺省时用 provider 的默认端点，
+    默认配置下它与 LLM_BASE_URL 的默认值恰好相同，但一旦覆盖 LLM_BASE_URL
+    （代理 / 镜像站），决策调用会静默继续走默认端点，与 get_llm/get_match_llm 不一致。
+    """
+    return init_chat_model(
+        settings.llm_model,
+        api_key=settings.llm_api_key,
+        model_provider=settings.llm_provider,
+        base_url=settings.llm_base_url,
+        timeout=settings.llm_timeout,
+        temperature=0.1,
+    )
+
+
+# 模块级单例：导入即建，供 `from app.core.llm import model` 的调用方直接使用
+model = build_decision_model()

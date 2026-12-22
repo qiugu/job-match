@@ -44,6 +44,30 @@ describe("落地页游客入口", () => {
     expect(src).toContain('<GoDashboard type="resumes">');
   });
 
+  it("首页必须有直达工序台的入口（2026-11-27：核心页面不能没有门）", () => {
+    const src = source("src/components/home/HeroSection.tsx");
+
+    // 工序台入口走 GoDashboard type="match"，且按钮必须可提交表单（防死按钮）
+    const idx = src.indexOf('<GoDashboard type="match">');
+    expect(idx).toBeGreaterThan(-1);
+    const block = src.slice(idx, src.indexOf("</GoDashboard>", idx));
+    expect(block).toContain('type="submit"');
+    expect(block).toContain('t("hero.workbenchCta")');
+  });
+
+  it("hero.workbenchCta 文案 zh/en 双写且 en 无中文残留", () => {
+    const zh = JSON.parse(source("src/i18n/locales/zh.json")) as {
+      home: { hero: { workbenchCta: string } };
+    };
+    const en = JSON.parse(source("src/i18n/locales/en.json")) as {
+      home: { hero: { workbenchCta: string } };
+    };
+
+    expect(zh.home.hero.workbenchCta.length).toBeGreaterThan(0);
+    expect(en.home.hero.workbenchCta.length).toBeGreaterThan(0);
+    expect(CJK_RE.test(en.home.hero.workbenchCta)).toBe(false);
+  });
+
   it("hero.cta 文案 zh/en 双写且 en 无中文残留", () => {
     const zh = JSON.parse(source("src/i18n/locales/zh.json")) as {
       home: { hero: { cta: string } };

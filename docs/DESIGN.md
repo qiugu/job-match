@@ -155,9 +155,15 @@ html.dark {
   --cobalt: #7C86FF;   /* 提亮以维持 4.5:1 */
   --tangerine: #FF7A38;
   --green-text: #5FD79B; --amber-text: #E8B44F; --danger: #FF8C82;
+  /* 填充色必须随墨版纸翻深：--ink 已变白，若继续用浅填充，白字压上去只有 1.2–1.6:1 */
+  --mint: #1D4A33; --butter: #4A3D1C; --blush: #4A2622;
   --shadow-color: #000; /* 深色下硬阴影改纯黑，避免白色投影发光 */
 }
 ```
+
+> 填充色翻深值来自 2.0 对话页设计稿的实测（见 `docs/v2/DESIGN_conversation_page.md` §15-G）：
+> `--mint` / `--butter` / `--blush` 在浅色下是「墨字压浅底」，深色下必须换成深底配浅字，
+> 否则 `--ink` 翻白后压在原填充上对比度不足。这是唯一事实源，各页面不得各自硬编码。
 
 硬阴影在深色下由 `var(--shadow-color)` 驱动，避免出现「白边发光」的廉价感。深色下的对比度须重新实测后再进入 Phase 5 验收。
 
