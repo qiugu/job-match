@@ -10,8 +10,13 @@
 # 国内服务器上实测拖到 80 分钟以上并超时失败。升级时显式改此行，并接受一次重建。
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
-# 固定 uv 版本（升级时手动改此标签，改完依赖层会重建一次属预期）
-COPY --from=ghcr.io/astral-sh/uv:0.12.9 /uv /usr/local/bin/uv
+# uv 从 PyPI 镜像安装（版本号固定，升级时显式改此值）：
+# 不再从 ghcr.io 拉取 uv 镜像 —— 2026-12-22 服务器构建在 ghcr.io 取 oauth token
+# 被拒（failed to fetch oauth token: denied: denied），阻断整条构建链路；
+# PyPI 走下方 UV_DEFAULT_INDEX 指定的国内源，与依赖下载同链路、更稳。
+ARG UV_VERSION=0.12.9
+ARG UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+RUN pip install --no-cache-dir --index-url "${UV_DEFAULT_INDEX}" "uv==${UV_VERSION}"
 
 # Playwright 浏览器二进制镜像源：国内服务器（腾讯云）访问官方 CDN（azureedge）极慢，
 # 改用 npmmirror 二进制镜像可把 Chromium 下载从「小时级」降到「分钟级」。
@@ -43,7 +48,7 @@ WORKDIR /app
 # 可在服务器 .env 用 UV_DEFAULT_INDEX 覆盖（海外部署设为 https://pypi.org/simple）。
 # 注：UV_DEFAULT_INDEX 是 uv 当前的默认源变量（旧别名已弃用）；
 # 本地已实测 uv sync --frozen 换源后 lockfile 无需更新。
-ARG UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+# 注：UV_DEFAULT_INDEX 的 ARG 已在上方 uv 安装处声明，两处共用同一构建参数。
 # 优先安装依赖以利用层缓存
 # 仅复制依赖声明与锁定文件，避免代码改动导致依赖层失效
 COPY pyproject.toml uv.lock ./
