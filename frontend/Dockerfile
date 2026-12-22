@@ -41,8 +41,10 @@ ENV VITE_SITE_URL=$VITE_SITE_URL
 COPY . .
 # node:22-alpine（musl）下 Node 探测不到真实内存，默认堆仅约 1GB；
 # echarts 等大依赖会把 vite client+SSR 双份打包的模块图推过该上限，
-# 显式抬高到 4GB（GHA ubuntu-latest 内存充足）。
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+# 显式抬高到 2GB（本机实测峰值约 1.6GB、13.7 秒完成）。
+# 注意：不要设到 4GB —— 生产服务器仅 2GB 内存，上限过高时 Node 会持续扩张堆，
+# 触发整机换页卡死（2026-12-22 前端构建把服务器拖死、45 分钟超时即此原因）。
+ENV NODE_OPTIONS="--max-old-space-size=2048"
 RUN pnpm run build
 
 FROM base AS runner
