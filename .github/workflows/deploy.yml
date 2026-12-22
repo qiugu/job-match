@@ -435,6 +435,12 @@ jobs:
               docker compose --project-directory "$RP" up -d
           fi
 
+          # nginx 在启动时解析 backend 容器 IP 并缓存为 upstream；后端容器重建后 IP 会变
+          # （2026-12-22 实测：backend 重建换 IP、nginx 未被重建 ⇒ 全站 502）。
+          # 因此每次部署都强制重建 nginx，让它重新解析后端地址；中断约 1~2 秒。
+          ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" \
+            docker compose --project-directory "$RP" up -d --no-deps --force-recreate nginx
+
       # ---------- 部署后健康验证 ----------
       - name: Health check
         run: |
@@ -456,20 +462,25 @@ jobs:
             sleep 3
           done
 
-          # 后端探活通过即视为部署成功；额外探测 nginx 反代路径（用户可达性），
-          # 失败仅告警不阻断，避免掩盖真实问题（如 nginx 容器未起 / 80 端口冲突）。
-          if ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "curl -fsS http://localhost/health" >/dev/null 2>&1; then
-            echo "::notice::nginx 反代 /health 探针通过"
-          else
-            echo "::warning::nginx 反代路径 http://localhost/health 不可达：后端本身健康，但用户可能无法经 nginx 访问，请检查 nginx 容器状态与 80/443 端口占用"
-          fi
+          # 用户可达性同样纳入判定：nginx 反代 /health 必须可用，否则视为部署失败。
+          # （2026-12-22 教训：原先只告警不阻断，出现「流水线全绿、线上全站 502」的假成功。）
+          ngx=0
+          for i in $(seq 1 10); do
+            if ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "curl -fsS http://localhost/health" >/dev/null 2>&1; then
+              echo "::notice::nginx 反代 /health 探针通过（第 ${i} 次）"
+              ngx=1
+              break
+            fi
+            echo "  第 ${i} 次 nginx 反代探活未通过，3s 后重试..."
+            sleep 3
+          done
 
-          if [[ $ok -eq 1 ]]; then
+          if [[ $ok -eq 1 && $ngx -eq 1 ]]; then
             exit 0
           fi
 
-          # 后端直连探活失败：打印后端与 nginx 日志定位真因。
-          echo "::error::后端健康检查未通过，打印后端与 nginx 日志以便排查："
+          # 探活失败：打印后端与 nginx 日志定位真因（含 nginx upstream 解析错误）。
+          echo "::error::健康检查未通过（backend=${ok} nginx=${ngx}），打印后端与 nginx 日志："
           ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" \
             "docker compose --project-directory ${REMOTE_PATH} logs --tail=60 backend nginx" || true
           exit 1
