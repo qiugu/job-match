@@ -16,6 +16,8 @@ import {
 } from "@/lib/jobmatch";
 import { EChart } from "@/components/analytics/EChart";
 import { ObservabilityView } from "@/components/analytics/ObservabilityView";
+import { AdminAiSection } from "@/components/analytics/AdminAiSection";
+import { useAuthStore } from "@/store/useAuthStore";
 import {
   buildDailyTrendOption,
   buildFunnelOption,
@@ -110,6 +112,8 @@ export default function AnalyticsPage() {
   const t = useTranslations("jobmatch");
   const locale = useLocale();
   const router = useRouter();
+  const user = useAuthStore((state) => state.user);
+  const isAdmin = user?.role === "admin";
 
   const [days, setDays] = useState<AnalyticsDays>(30);
   const [stats, setStats] = useState<JobStats | null>(null);
@@ -248,7 +252,11 @@ export default function AnalyticsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-5 sm:px-6 lg:px-8">
         {tab === "observability" ? (
-          <ObservabilityView days={days} />
+          <div className="space-y-8">
+            <ObservabilityView days={days} />
+            {/* 跨用户 AI 观测属于可观测性范畴，仅管理员可见（后端同样强校验）。 */}
+            {isAdmin && <AdminAiSection days={days} />}
+          </div>
         ) : loading && !stats ? (
           <div className="flex h-full items-center justify-center gap-2 text-[13px] text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />

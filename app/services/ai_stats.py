@@ -47,7 +47,10 @@ def _window(days: int, tz_offset: int):
     台账里的 created_at 是 UTC naive，按用户时区换算成「本地自然日」后再分组，
     否则东八区晚间调用会被算到前一天。
     """
-    days = clamp_days(days)
+    # 管理员运营页含「今日」区间（days=1），此处显式放行 1 天窗口；
+    # 其余值仍按既有白名单收敛，避免 1 被 clamp 成 7 天。
+    if days != 1:
+        days = clamp_days(days)
     tz_offset = clamp_tz_offset(tz_offset)
     offset = timedelta(minutes=tz_offset)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)

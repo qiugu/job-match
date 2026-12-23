@@ -19,12 +19,11 @@ import {
   type AdminDashboard,
 } from "@/lib/admin";
 import { EChart } from "@/components/analytics/EChart";
-import { AdminAiSection } from "@/components/analytics/AdminAiSection";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { ChartTokens } from "@/components/analytics/tokens";
 import type { EChartsOption } from "echarts";
 
-const RANGES: AdminRange[] = [7, 30, 90];
+const RANGES: AdminRange[] = [1, 7, 30, 90];
 type MetricIcon = typeof Activity;
 
 function MetricCard({
@@ -82,7 +81,8 @@ function chartOption(
     legend: { top: 0, right: 0, textStyle: { color: tokens.mute, fontSize: 11 } },
     xAxis: {
       type: "category",
-      boundaryGap: false,
+      // 单日区间（今日）只有一个点：开边界留白让点居中，多日仍按折线铺开。
+      boundaryGap: data.length <= 1,
       data: data.map((item) => item.date.slice(5)),
       axisLabel: { color: tokens.mute, fontSize: 10 },
       axisLine: { lineStyle: { color: tokens.hairlineSoft } },
@@ -98,7 +98,7 @@ function chartOption(
         name: labels[0],
         type: "line",
         smooth: true,
-        showSymbol: false,
+        showSymbol: data.length <= 1,
         data: data.map((item) => item[fieldA]),
         lineStyle: { width: 2, color: colors[0] },
         areaStyle: { color: `${colors[0]}18` },
@@ -107,7 +107,7 @@ function chartOption(
         name: labels[1],
         type: "line",
         smooth: true,
-        showSymbol: false,
+        showSymbol: data.length <= 1,
         data: data.map((item) => item[fieldB]),
         lineStyle: { width: 2, color: colors[1] },
       },
@@ -158,6 +158,12 @@ export default function AdminPage() {
   const traffic = data
     ? { pv: data.overview.totalPv, uv: data.overview.uniqueVisitors }
     : { pv: 0, uv: 0 };
+  // 所选区间恒以今天结束，最后一行即今日快照，用于持续展示今日分析。
+  const today = data?.daily[data.daily.length - 1] ?? null;
+  const activeRate =
+    data && data.overview.users > 0
+      ? Math.round((data.overview.activeUsers / data.overview.users) * 100)
+      : 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-xai-canvas text-xai-text">
@@ -198,21 +204,86 @@ export default function AdminPage() {
                   <p className="font-mono text-[44px] font-semibold leading-none tracking-[-0.08em] sm:text-[56px]">{traffic.pv.toLocaleString()}</p>
                   <p className="mt-2 text-[12px] text-paper opacity-70">{t("adminPV")}</p>
                 </div>
-                <div className="grid grid-cols-2 gap-6 border-t border-[color:color-mix(in_srgb,var(--paper)_15%,transparent)] pt-4 sm:min-w-[280px] sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
+                <div className="grid grid-cols-3 gap-5 border-t border-[color:color-mix(in_srgb,var(--paper)_15%,transparent)] pt-4 sm:min-w-[340px] sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
                   <div><p className="xai-eyebrow text-[10px] text-paper opacity-70">{t("adminUV")}</p><p className="mt-2 font-mono text-[24px] font-semibold tracking-[-0.05em]">{traffic.uv.toLocaleString()}</p></div>
+                  <div><p className="xai-eyebrow text-[10px] text-paper opacity-70">{t("adminActiveRange")}</p><p className="mt-2 font-mono text-[24px] font-semibold tracking-[-0.05em]">{data.overview.activeUsers.toLocaleString()}</p></div>
                   <div><p className="xai-eyebrow text-[10px] text-paper opacity-70">{t("adminNewUsers")}</p><p className="mt-2 font-mono text-[24px] font-semibold tracking-[-0.05em]">{data.overview.newUsers.toLocaleString()}</p></div>
                 </div>
               </div>
             </section>
 
+            {today && (
+              <section className="rounded-2xl border border-xai-hairline-soft bg-xai-surface p-4 sm:p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-xai-text">{t("adminTodayTitle")}</p>
+                    <p className="mt-1 text-[11px] text-xai-mute">{t("adminTodaySubtitle")}</p>
+                  </div>
+                  <span className="font-mono text-[11px] text-xai-mute">{today.date}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+                  {([
+                    ["adminTodayPV", today.pv],
+                    ["adminTodayUV", today.uv],
+                    ["adminTodayActive", today.activeUsers],
+                    ["adminTodayNewUsers", today.newUsers],
+                    ["adminTodayMatches", today.matches],
+                    ["adminTodayLlmCalls", today.llmCalls],
+                  ] as const).map(([key, value]) => (
+                    <div key={key}>
+                      <p className="text-[11px] text-xai-mute">{t(key)}</p>
+                      <p className="mt-1 font-mono text-[20px] font-semibold leading-none tracking-[-0.05em] text-xai-text">{value.toLocaleString()}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <section>
               <SectionLabel>TRAFFIC / USERS</SectionLabel>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <MetricCard label={t("adminPV")} value={traffic.pv} note={t("adminTrafficTrend")} icon={Activity} accent />
-                <MetricCard label={t("adminUV")} value={traffic.uv} note={t("adminSubtitle")} icon={Users} />
+                <MetricCard label={t("adminUV")} value={traffic.uv} note={t("adminUVNote")} icon={Users} />
                 <MetricCard label={t("adminUsers")} value={data.overview.users} note={t("adminNewUsers")} icon={Users} />
                 <MetricCard label={t("adminNewUsers")} value={data.overview.newUsers} note={t(`adminRange${range}`)} icon={GitBranch} />
               </div>
+            </section>
+
+            <section>
+              <SectionLabel>ACTIVE / USERS</SectionLabel>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <MetricCard label={t("adminActiveDau")} value={data.active.dau} note={t("adminActiveCardNote")} icon={Users} accent />
+                <MetricCard label={t("adminActiveWau")} value={data.active.wau} note={t("adminActiveCardNote")} icon={Users} />
+                <MetricCard label={t("adminActiveMau")} value={data.active.mau} note={t("adminActiveCardNote")} icon={Users} />
+                <MetricCard label={t("adminActiveRange")} value={data.overview.activeUsers} note={`${t("adminActiveRate")} ${activeRate}%`} icon={Activity} />
+              </div>
+              <div className="mt-4 rounded-2xl border border-xai-hairline-soft bg-xai-surface p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="xai-eyebrow text-[10px]">{t("adminActiveTrend")}</p>
+                    <p className="mt-1 text-[12px] text-xai-mute">{t("adminActiveRange")} / {t("adminNewUsers")}</p>
+                  </div>
+                  <Users className="size-4 text-cobalt" />
+                </div>
+                <div className="mt-4">
+                  <EChart
+                    revision={`${range}-${data.overview.activeUsers}-${data.overview.newUsers}`}
+                    height={260}
+                    ariaLabel={t("adminActiveTrend")}
+                    build={(tokens) =>
+                      chartOption(
+                        data.daily,
+                        "activeUsers",
+                        "newUsers",
+                        [t("adminActiveRange"), t("adminNewUsers")],
+                        [tokens.cobalt, tokens.tangerine],
+                        tokens
+                      )
+                    }
+                  />
+                </div>
+              </div>
+              <p className="mt-2 px-1 text-[11px] leading-relaxed text-xai-mute">{t("adminActiveHint")}</p>
             </section>
 
             <section>
@@ -286,8 +357,6 @@ export default function AdminPage() {
                 </section>
               </div>
             </section>
-
-            <AdminAiSection days={range} />
           </div>
         ) : (
           <div className="flex h-full items-center justify-center text-[13px] text-xai-mute">{t("adminEmpty")}</div>

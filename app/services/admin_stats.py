@@ -8,16 +8,21 @@
 - 所有 daily 指标统一按 tz_offset（分钟，默认 UTC+8）换算的本地自然日切分：
   既避免 UTC 日界把北京时间 00:00-08:00 的访问归到前一天，也与同页 AI
   观测（同样支持 tz_offset）保持一致的时间口径。
+- 活跃用户 = 窗口内「登录过」或「产生过业务行为」的已注册用户，按 user_id 去重。
+  数据源为 users.last_login_at、llm_usage、conversation_messages、growth_events
+  的并集：任一来源在该窗口内出现即算活跃。区间活跃用户必须整个窗口去重，
+  DAU/WAU/MAU 分别按 1 / 7 / 30 天窗口独立去重，不能由 daily 求和得到。
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.timeutils import utcnow
+from app.models.conversation_message import ConversationMessage
 from app.models.derived_resume import DerivedResume
 from app.models.growth_event import GrowthEvent
 from app.models.job import Job
@@ -27,7 +32,7 @@ from app.models.site_visit_event import SiteVisitEvent
 from app.models.user import User
 
 
-ALLOWED_RANGES = (7, 30, 90)
+ALLOWED_RANGES = (1, 7, 30, 90)
 DEFAULT_TZ_OFFSET = 480  # UTC+8，与 AI 观测接口默认值一致
 MIN_TZ_OFFSET = -720
 MAX_TZ_OFFSET = 840
@@ -82,6 +87,81 @@ async def _group_by_day(session: AsyncSession, column, start: datetime, end: dat
         .group_by(day)
     )
     return {_day(value): int(count) for value, count in rows}
+
+
+def _active_events(start_utc: datetime, end_utc: datetime):
+    """把多个「可能有用户行为」的台账合并成统一的事件流 (user_id, ts)。
+
+    只取 user_id 非空的记录；这里用 UNION ALL 不做全局去重，由外层按
+    (user_id, 本地日) 去重。users.last_login_at 只看最新一次登录：对「某天
+    是否登录过」的历史分布会低估，但 history 上的日活另有 growth_events
+    （登录态每日会话）与业务台账兜底。
+    """
+    return union_all(
+        select(User.id.label("user_id"), User.last_login_at.label("ts")).where(
+            User.last_login_at.is_not(None),
+            User.last_login_at >= start_utc,
+            User.last_login_at < end_utc,
+        ),
+        select(LlmUsage.user_id.label("user_id"), LlmUsage.created_at.label("ts")).where(
+            LlmUsage.user_id != "",
+            LlmUsage.created_at >= start_utc,
+            LlmUsage.created_at < end_utc,
+        ),
+        select(
+            ConversationMessage.user_id.label("user_id"),
+            ConversationMessage.created_at.label("ts"),
+        ).where(
+            ConversationMessage.user_id != "",
+            ConversationMessage.created_at >= start_utc,
+            ConversationMessage.created_at < end_utc,
+        ),
+        select(GrowthEvent.user_id.label("user_id"), GrowthEvent.occurred_at.label("ts")).where(
+            GrowthEvent.user_id.is_not(None),
+            GrowthEvent.user_id != "",
+            GrowthEvent.occurred_at >= start_utc,
+            GrowthEvent.occurred_at < end_utc,
+        ),
+    ).subquery("active_events")
+
+
+async def _active_metrics(
+    session: AsyncSession, tz_offset: int, days: int
+) -> dict:
+    """一次扫描活跃事件，同时得到按日活跃与 DAU/WAU/MAU/区间活跃。
+
+    多窗口复用同一份 (user_id, 本地日) 去重结果：扫描窗口至少覆盖 30 天
+    （MAU 所需），最长覆盖所选区间。内连接 users 剔除已删除账号残留的孤儿台账。
+    """
+    span = max(days, 30)
+    start_local, start_utc, end_utc = _window(tz_offset, span)
+    today_local = start_local + timedelta(days=span - 1)
+    events = _active_events(start_utc, end_utc)
+    day = func.date(events.c.ts, _tz_modifier(tz_offset)).label("day")
+    rows = await session.execute(
+        select(events.c.user_id, day)
+        .select_from(events)
+        .join(User, User.id == events.c.user_id)
+        .distinct()
+    )
+    by_day: dict[date, set[str]] = {}
+    for user_id, value in rows:
+        by_day.setdefault(_day(value), set()).add(user_id)
+
+    def count_since(cutoff: date) -> int:
+        seen: set[str] = set()
+        for current, users in by_day.items():
+            if current >= cutoff:
+                seen.update(users)
+        return len(seen)
+
+    return {
+        "daily": {current: len(users) for current, users in by_day.items()},
+        "dau": count_since(today_local),
+        "wau": count_since(today_local - timedelta(days=6)),
+        "mau": count_since(today_local - timedelta(days=29)),
+        "range": count_since(today_local - timedelta(days=days - 1)),
+    }
 
 
 async def build_admin_dashboard(
@@ -145,6 +225,13 @@ async def build_admin_dashboard(
     )
     growth_counts = {name: int(count) for name, count in growth_rows}
 
+    active = await _active_metrics(session, tz_offset, days)
+    daily_active = active["daily"]
+    active_dau = active["dau"]
+    active_wau = active["wau"]
+    active_mau = active["mau"]
+    active_range = active["range"]
+
     daily = []
     for offset in range(days):
         current = start_local + timedelta(days=offset)
@@ -153,6 +240,7 @@ async def build_admin_dashboard(
             "date": current.isoformat(),
             "pv": pv,
             "uv": uv,
+            "activeUsers": daily_active.get(current, 0),
             "newUsers": new_users.get(current, 0),
             "matches": daily_matches.get(current, 0),
             "jobs": daily_jobs.get(current, 0),
@@ -165,6 +253,7 @@ async def build_admin_dashboard(
         "overview": {
             "users": users,
             "newUsers": sum(item["newUsers"] for item in daily),
+            "activeUsers": active_range,
             "masterResumes": resumes,
             "derivedResumes": matches,
             "jobs": jobs,
@@ -173,6 +262,11 @@ async def build_admin_dashboard(
             "creditsConsumed": credits_consumed,
             "totalPv": total_pv,
             "uniqueVisitors": unique_visitors,
+        },
+        "active": {
+            "dau": active_dau,
+            "wau": active_wau,
+            "mau": active_mau,
         },
         "daily": daily,
         "growthFunnel": {

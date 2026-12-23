@@ -70,5 +70,5 @@ async def get_optional_user(
 async def get_admin_user(user: User = Depends(get_current_user)) -> User:
     """管理员接口的统一鉴权依赖。"""
     if not user.is_admin:
-        raise HTTPException(status_code=403, detail="仅管理员可访问系统管理页面")
+        raise HTTPException(status_code=403, detail="仅管理员可访问运营分析页面")
     return user

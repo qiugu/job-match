@@ -56,15 +56,15 @@ async def record_site_visit(
     await db.commit()
 
 
-@router.get("/api/admin/dashboard", summary="读取系统管理仪表盘")
+@router.get("/api/admin/dashboard", summary="读取运营分析仪表盘")
 async def admin_dashboard(
     days: int = 7,
     tz_offset: int = DEFAULT_TZ_OFFSET,
     _: object = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if days not in (7, 30, 90):
-        raise HTTPException(status_code=422, detail="days 仅支持 7、30 或 90")
+    if days not in (1, 7, 30, 90):
+        raise HTTPException(status_code=422, detail="days 仅支持 1、7、30 或 90")
     if not MIN_TZ_OFFSET <= tz_offset <= MAX_TZ_OFFSET:
         raise HTTPException(status_code=422, detail="tz_offset 需在 -720 ~ 840 之间")
     return await build_admin_dashboard(db, days, tz_offset)
@@ -91,8 +91,9 @@ async def admin_ai_observability(
     db: AsyncSession = Depends(get_db),
 ):
     """管理员视角：跨用户调用量、失败清单与最近调用（含翻译字段摘要）。"""
-    if days not in (7, 30, 90):
-        raise HTTPException(status_code=422, detail="days 仅支持 7、30 或 90")
+    # 与数据分析页的区间选项（7/14/30/90/180）以及运营分析的「今日」对齐。
+    if days not in (1, 7, 14, 30, 90, 180):
+        raise HTTPException(status_code=422, detail="days 仅支持 1、7、14、30、90 或 180")
     if endpoint is not None and endpoint not in AI_ENDPOINTS:
         raise HTTPException(status_code=422, detail="不支持的 endpoint")
     return await ai_stats.compute_global_ai_observability(
